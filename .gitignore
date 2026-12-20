@@ -1,0 +1,14 @@
+# Local settings and secrets
+CLAUDE.local.md
+.claude/settings.local.json
+.env
+*.keystore
+*.jks
+
+# Build output and dependencies
+build/
+.gradle/
+node_modules/
+.expo/
+
+.DS_Store
