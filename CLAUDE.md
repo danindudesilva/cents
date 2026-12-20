@@ -16,5 +16,5 @@ Work items are GitHub issues: read the task with `gh issue view <n>` before plan
 - Dates and month boundaries use Asia/Colombo.
 
 ## Commands
-- Local DB: `docker compose up -d`
+- Local DB: `docker compose up -d` (first time: copy `.env.example` to `.env`)
 - Backend and mobile commands: see backend/CLAUDE.md and mobile/CLAUDE.md.
