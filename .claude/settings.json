@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "deny": ["Read(./**/.env*)", "Read(./**/*.keystore)", "Read(./**/*.jks)"]
+  },
+  "hooks": {
+    "PostToolUse": [
+      { "matcher": "Edit|Write", "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/format-changed.sh" }] }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "\"$CLAUDE_PROJECT_DIR\"/scripts/verify-changed.sh" }] }
+    ]
+  }
+}

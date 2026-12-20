@@ -1,0 +1,6 @@
+# Generated files: collapsed in GitHub diffs and left out of PR size counts
+package-lock.json linguist-generated=true
+gradle.lockfile linguist-generated=true
+backend/gradlew linguist-generated=true
+backend/gradlew.bat linguist-generated=true
+backend/gradle/wrapper/** linguist-generated=true
