@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: cents
+  config:
+    # Local runs reuse the docker-compose settings. Hosted environments set SPRING_DATASOURCE_* instead.
+    import: "optional:file:../.env[.properties]"
+  datasource:
+    url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/${POSTGRES_DB:cents}
+    username: ${POSTGRES_USER:cents}
+    password: ${POSTGRES_PASSWORD:}
+
+logging:
+  pattern:
+    dateformat: "yyyy-MM-dd'T'HH:mm:ss.SSSXXX,UTC"
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: never
