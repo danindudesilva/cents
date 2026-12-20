@@ -1,10 +1,9 @@
 # Backend
 Spring Boot (Java 21) and Postgres. Domain rules: root CLAUDE.md.
 
-> Planned commands: they do not run until T02 (#25) creates the project. T02 must confirm or correct them.
-
 ## Commands (run from `backend/`)
 - Build: `./gradlew assemble`
+- Run locally: `./gradlew bootRun` (needs the local DB; reads the root `.env`)
 - Unit tests: `./gradlew test` (excludes the JUnit tag `integration`; the Stop hook relies on this)
 - Integration tests: `./gradlew integrationTest` (Testcontainers, needs Docker)
 - Lint: `./gradlew spotlessCheck`; fix with `./gradlew spotlessApply`
