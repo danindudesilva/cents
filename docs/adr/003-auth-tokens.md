@@ -1,6 +1,6 @@
 # ADR-003: Authentication and sessions
 
-Status: Accepted · 2026-12-20 · Amendment proposed 2026-12-21 (Idempotency-Key exemption, #27)
+Status: Accepted · 2026-12-20 · Amended 2026-12-21 (Idempotency-Key exemption, #27)
 
 ## Context
 Email + password. Access lasts 15 min and a session lasts 60 days, sliding on refresh. Refresh is single-use, and
@@ -20,7 +20,7 @@ deleting the account signs out all phones (AC-AUTH-10, AC-SET-08). Lockout is 5 
   like reuse, which signs out an honest user (E9). If the predecessor is presented and its successor has
   **never been used**, rotate again and invalidate the unused successor. Reuse after the successor was used
   still revokes.
-- **No Idempotency-Key on refresh or logout** (amendment, proposed). §5 Idempotency covers changes made on a
+- **No Idempotency-Key on refresh or logout** (amendment, 2026-12-21). §5 Idempotency covers changes made on a
   phone. These calls change only the session. A refresh token is single-use, so the token already identifies the
   request, and a lost response is handled by the flaky-network exception (T07). A repeated logout gets 401, which
   the app treats as signed out. Sign up, change password and delete account decide this in their own tasks.
