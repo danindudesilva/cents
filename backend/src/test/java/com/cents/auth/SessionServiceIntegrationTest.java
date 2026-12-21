@@ -154,7 +154,11 @@ class SessionServiceIntegrationTest extends IntegrationTest {
   }
 
   @Test
-  void twoConcurrentRefreshesOfOneTokenCannotBothSucceed() throws Exception {
+  /**
+   * Until T07's grace rule, the second refresh counts as reuse: one succeeds, then the session is
+   * revoked. T07 is expected to change this test.
+   */
+  void twoConcurrentRefreshesOfOneTokenSucceedOnceThenRevoke() throws Exception {
     IssuedSession started = sessions.start(accountId);
     CountDownLatch go = new CountDownLatch(1);
     Callable<Optional<IssuedSession>> refresh =
@@ -170,7 +174,8 @@ class SessionServiceIntegrationTest extends IntegrationTest {
 
       long succeeded =
           List.of(first.get(), second.get()).stream().filter(Optional::isPresent).count();
-      assertThat(succeeded).isLessThanOrEqualTo(1);
+      assertThat(succeeded).isEqualTo(1);
     }
+    assertThat(sessions.isActive(started.sessionId())).isFalse();
   }
 }

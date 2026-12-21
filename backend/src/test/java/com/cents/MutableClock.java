@@ -34,8 +34,9 @@ public final class MutableClock extends Clock {
     return ZoneId.of("Asia/Colombo");
   }
 
+  /** Colombo returns this clock, so it keeps moving; another zone gets a snapshot of now. */
   @Override
   public Clock withZone(ZoneId zone) {
-    throw new UnsupportedOperationException("Tests always use Asia/Colombo");
+    return zone.equals(getZone()) ? this : Clock.fixed(now, zone);
   }
 }
