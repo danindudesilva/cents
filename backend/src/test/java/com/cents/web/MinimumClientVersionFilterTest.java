@@ -1,5 +1,6 @@
 package com.cents.web;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -7,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -55,6 +57,15 @@ class MinimumClientVersionFilterTest {
   @Test
   void pathsOutsideV1AreNotGated() throws Exception {
     mvc.perform(get("/test")).andExpect(status().isOk());
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", "1.0", "latest"})
+  void malformedMinimumVersionFailsStartup(String configured) {
+    assertThatThrownBy(
+            () -> new MinimumClientVersionFilter(new ClientVersionProperties(configured), null))
+        .isInstanceOf(IllegalStateException.class);
   }
 
   private void expectUpgradeRequired(String version) throws Exception {
