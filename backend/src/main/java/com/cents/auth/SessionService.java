@@ -10,7 +10,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Sessions per ADR-003: 60 days from the last refresh, single-use rotating refresh tokens, and
- * reuse of a used token signs the session out.
+ * reuse of a used token signs the session out, unless its successor was never used (a retry after a
+ * lost response), which rotates again.
  */
 @Service
 public class SessionService {
@@ -34,8 +35,9 @@ public class SessionService {
   }
 
   /**
-   * Returns empty when the token is unknown, used, or its session has expired or been revoked. A
-   * used token also revokes its session, and that change is kept.
+   * Returns empty when the token is unknown, reused, or its session has expired or been revoked. A
+   * reused token also revokes its session, and that change is kept. A used token whose successor
+   * was never used rotates again and invalidates that successor.
    */
   @Transactional
   public Optional<IssuedSession> refresh(String refreshToken) {
@@ -52,11 +54,22 @@ public class SessionService {
       }
       case ROTATE -> {
         repository.markTokenUsed(hash, now);
-        repository.extendSession(token.sessionId(), now.plus(SESSION_LIFETIME));
-        return Optional.of(issueToken(token.accountId(), token.sessionId(), now));
+        return Optional.of(issueSuccessor(token, hash, now));
+      }
+      case REROTATE -> {
+        // Marked used rather than deleted, so presenting the discarded successor later revokes.
+        repository.markTokenUsed(token.successorHash(), now);
+        return Optional.of(issueSuccessor(token, hash, now));
       }
     }
     throw new IllegalStateException("Unreachable");
+  }
+
+  private IssuedSession issueSuccessor(TokenRecord token, byte[] hash, Instant now) {
+    repository.extendSession(token.sessionId(), now.plus(SESSION_LIFETIME));
+    IssuedSession issued = issueToken(token.accountId(), token.sessionId(), now);
+    repository.setSuccessor(hash, RefreshTokens.hash(issued.refreshToken()));
+    return issued;
   }
 
   @Transactional
