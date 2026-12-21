@@ -7,6 +7,7 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.context.annotation.Primary;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Base class for tests that need the whole app and a real Postgres. */
@@ -24,6 +25,13 @@ public abstract class IntegrationTest {
     @ServiceConnection
     PostgreSQLContainer postgres() {
       return new PostgreSQLContainer("postgres:17"); // Same version as docker-compose.yml.
+    }
+
+    /** Shared by every integration test; a test that moves it resets it first. */
+    @Bean
+    @Primary
+    MutableClock mutableClock() {
+      return new MutableClock();
     }
   }
 }
