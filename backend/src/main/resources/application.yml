@@ -21,3 +21,8 @@ management:
   endpoint:
     health:
       show-details: never
+
+cents:
+  client:
+    # Older apps get HTTP 426 (E17). Raise this only for a breaking change the app must adopt.
+    minimum-version: 0.1.0
