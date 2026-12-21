@@ -12,7 +12,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Base class for tests that need the whole app and a real Postgres. */
 @Tag("integration")
-@SpringBootTest
+@SpringBootTest(properties = "cents.auth.jwt-secret=integration-test-secret-at-least-32-bytes")
 @AutoConfigureMockMvc
 @Import(IntegrationTest.PostgresConfig.class)
 public abstract class IntegrationTest {
