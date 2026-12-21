@@ -1,0 +1,1 @@
+-- Baseline: no tables yet. Each feature adds its own in a later migration.
