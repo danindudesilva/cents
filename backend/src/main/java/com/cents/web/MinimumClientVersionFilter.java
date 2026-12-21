@@ -9,6 +9,8 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -17,9 +19,11 @@ import tools.jackson.databind.ObjectMapper;
 
 /**
  * Rejects /v1 requests from apps older than {@code cents.client.minimum-version} with 426, which
- * the app shows as E17 (ADR-005). A request without the version header counts as too old.
+ * the app shows as E17 (ADR-005). A request without the version header counts as too old. It runs
+ * before Spring Security, so an outdated app is told to update rather than to sign in.
  */
 @Component
+@Order(Ordered.HIGHEST_PRECEDENCE + 1)
 @EnableConfigurationProperties(ClientVersionProperties.class)
 public class MinimumClientVersionFilter extends OncePerRequestFilter {
 

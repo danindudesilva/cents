@@ -23,6 +23,9 @@ management:
       show-details: never
 
 cents:
+  auth:
+    # Signs access tokens (HS256). At least 32 bytes; set CENTS_JWT_SECRET in .env or the host.
+    jwt-secret: ${CENTS_JWT_SECRET:}
   client:
     # Older apps get HTTP 426 (E17). Raise this only for a breaking change the app must adopt.
     minimum-version: 0.1.0
