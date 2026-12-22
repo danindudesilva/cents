@@ -41,7 +41,8 @@ class AuthIntegrationTest extends IntegrationTest {
   void setUp() {
     clock.reset();
     UUID accountId = UUID.randomUUID();
-    jdbc.sql("INSERT INTO account (id, email, created_at) VALUES (?, ?, now())")
+    jdbc.sql(
+            "INSERT INTO account (id, email, password_hash, created_at) VALUES (?, ?, 'unused', now())")
         .params(accountId, accountId + "@example.com")
         .update();
     session = sessions.start(accountId);

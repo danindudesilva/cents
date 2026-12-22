@@ -1,7 +1,9 @@
 package com.cents.auth;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -15,12 +17,39 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Refresh and logout. No Idempotency-Key: a refresh token is single-use by design, and logout is
- * safe to repeat (a second call gets 401, which the app treats as signed out).
+ * Sign up, log in, refresh and logout. None takes an Idempotency-Key (ADR-003): a refresh token is
+ * single-use by design, logout is safe to repeat (a second call gets 401, which the app treats as
+ * signed out), and a repeated sign up gets 409 and creates nothing, so the app logs in instead.
  */
 @RestController
 @RequestMapping("/v1/auth")
 class AuthController {
+
+  static final String EMAIL_TAKEN = "An account with this email already exists";
+  static final String WRONG_CREDENTIALS = "Email or password is incorrect";
+  static final String LOCKED_OUT = "Too many attempts. Try again in 15 minutes";
+
+  /** The email is normalised before validation, so surrounding spaces aren't an invalid email. */
+  record SignUpRequest(
+      @NotBlank @Email @Size(max = 254) String email, @PasswordLength String password) {
+
+    SignUpRequest {
+      email = Emails.normalise(email);
+    }
+
+    @Override
+    public String toString() {
+      return "SignUpRequest[email=[REDACTED], password=[REDACTED]]";
+    }
+  }
+
+  record LogInRequest(@NotBlank @Size(max = 254) String email, @NotBlank String password) {
+
+    @Override
+    public String toString() {
+      return "LogInRequest[email=[REDACTED], password=[REDACTED]]";
+    }
+  }
 
   record RefreshRequest(@NotBlank String refreshToken) {
 
@@ -38,20 +67,41 @@ class AuthController {
     }
   }
 
+  private final AccountService accounts;
   private final SessionService sessions;
   private final JwtService jwts;
 
-  AuthController(SessionService sessions, JwtService jwts) {
+  AuthController(AccountService accounts, SessionService sessions, JwtService jwts) {
+    this.accounts = accounts;
     this.sessions = sessions;
     this.jwts = jwts;
   }
 
+  @PostMapping("/signup")
+  @ResponseStatus(HttpStatus.CREATED)
+  TokenResponse signUp(@Valid @RequestBody SignUpRequest request) {
+    return tokens(
+        accounts
+            .signUp(request.email(), request.password())
+            .orElseThrow(() -> problem(HttpStatus.CONFLICT, EMAIL_TAKEN)));
+  }
+
+  @PostMapping("/login")
+  TokenResponse logIn(@Valid @RequestBody LogInRequest request) {
+    AccountService.LogInOutcome outcome = accounts.logIn(request.email(), request.password());
+    return switch (outcome.status()) {
+      case SIGNED_IN -> tokens(outcome.session());
+      case WRONG_CREDENTIALS -> throw problem(HttpStatus.UNAUTHORIZED, WRONG_CREDENTIALS);
+      case LOCKED_OUT -> throw problem(HttpStatus.TOO_MANY_REQUESTS, LOCKED_OUT);
+    };
+  }
+
   @PostMapping("/refresh")
   TokenResponse refresh(@Valid @RequestBody RefreshRequest request) {
-    IssuedSession session =
-        sessions.refresh(request.refreshToken()).orElseThrow(AuthController::unauthorized);
-    JwtService.AccessToken access = jwts.issue(session.accountId(), session.sessionId());
-    return new TokenResponse(access.value(), access.expiresAt(), session.refreshToken());
+    return tokens(
+        sessions
+            .refresh(request.refreshToken())
+            .orElseThrow(() -> problem(HttpStatus.UNAUTHORIZED, SecurityConfig.SIGN_IN_AGAIN)));
   }
 
   @PostMapping("/logout")
@@ -60,9 +110,13 @@ class AuthController {
     sessions.revoke(JwtService.sessionId(jwt));
   }
 
-  private static ErrorResponseException unauthorized() {
-    HttpStatus status = HttpStatus.UNAUTHORIZED;
+  private TokenResponse tokens(IssuedSession session) {
+    JwtService.AccessToken access = jwts.issue(session.accountId(), session.sessionId());
+    return new TokenResponse(access.value(), access.expiresAt(), session.refreshToken());
+  }
+
+  private static ErrorResponseException problem(HttpStatus status, String detail) {
     return new ErrorResponseException(
-        status, ProblemDetail.forStatusAndDetail(status, SecurityConfig.SIGN_IN_AGAIN), null);
+        status, ProblemDetail.forStatusAndDetail(status, detail), null);
   }
 }

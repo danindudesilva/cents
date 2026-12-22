@@ -19,8 +19,8 @@ import org.springframework.security.web.SecurityFilterChain;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * Every request except health and refresh needs a valid access token whose session is still active,
- * so revocation takes effect at once (ADR-003).
+ * Every request except health, sign up, log in and refresh needs a valid access token whose session
+ * is still active, so revocation takes effect at once (ADR-003).
  */
 @Configuration(proxyBeanMethods = false)
 class SecurityConfig {
@@ -37,7 +37,8 @@ class SecurityConfig {
             requests
                 .requestMatchers("/actuator/**", "/error")
                 .permitAll()
-                .requestMatchers(HttpMethod.POST, "/v1/auth/refresh")
+                .requestMatchers(
+                    HttpMethod.POST, "/v1/auth/signup", "/v1/auth/login", "/v1/auth/refresh")
                 .permitAll()
                 .anyRequest()
                 .authenticated())
