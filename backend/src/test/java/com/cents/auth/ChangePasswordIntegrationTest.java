@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -157,8 +158,8 @@ class ChangePasswordIntegrationTest extends IntegrationTest {
    * Changes the password to NEW_PASSWORD from {@code session} and holds the transaction open while
    * {@code concurrent} runs, until it waits on a lock. Returns {@code concurrent}'s outcome.
    */
-  private ChangePasswordOutcome whileAChangeIsUncommitted(
-      UUID account, UUID session, Callable<ChangePasswordOutcome> concurrent) throws Exception {
+  private <T> T whileAChangeIsUncommitted(UUID account, UUID session, Callable<T> concurrent)
+      throws Exception {
     CountDownLatch changed = new CountDownLatch(1);
     CountDownLatch commit = new CountDownLatch(1);
     try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
@@ -171,7 +172,7 @@ class ChangePasswordIntegrationTest extends IntegrationTest {
                 await(commit);
               }));
       await(changed);
-      Future<ChangePasswordOutcome> second = pool.submit(concurrent);
+      Future<T> second = pool.submit(concurrent);
       waitUntilABackendWaitsOnALock();
       commit.countDown();
       first.get();
@@ -344,6 +345,25 @@ class ChangePasswordIntegrationTest extends IntegrationTest {
     assertThat(sessions.isActive(phoneA)).isTrue();
   }
 
+  /** Over HTTP: the same response as a revoked token at the filter, so the app signs out (E9). */
+  @Test
+  void aPhoneSignedOutWhileItsChangeWaitedGetsTheSignedOutResponse() throws Exception {
+    signUp(email);
+    UUID account = accountId();
+    UUID phoneA = sessions.start(account).sessionId();
+    JsonNode phoneB = logIn(PASSWORD);
+
+    ResultActions second =
+        whileAChangeIsUncommitted(
+            account, phoneA, () -> changePassword(phoneB, PASSWORD, "phone b's new"));
+
+    second
+        .andExpect(status().isUnauthorized())
+        .andExpect(header().string("WWW-Authenticate", "Bearer"))
+        .andExpect(jsonPath("$.detail").value(SIGN_IN_AGAIN));
+    logInAs(NEW_PASSWORD).andExpect(status().isOk());
+  }
+
   /** A double submit from one phone: the second checks against the hash the first stored. */
   @Test
   void aChangeThatWaitedOnTheSamePhonesChangeChecksTheNewHash() throws Exception {
@@ -388,9 +408,12 @@ class ChangePasswordIntegrationTest extends IntegrationTest {
     expectLocked(changePassword(phone, PASSWORD, NEW_PASSWORD));
     expectLocked(logInAs(PASSWORD));
 
-    clock.advance(AccountService.LOCKOUT_WINDOW);
-    expectPasswordUnchanged(); // The attempt with the correct password while locked changed
-    // nothing.
+    clock.advance(AccountService.LOCKOUT_WINDOW.minusSeconds(1));
+    expectLocked(changePassword(phone, PASSWORD, NEW_PASSWORD));
+
+    clock.advance(Duration.ofSeconds(1)); // 15 minutes after the 5th failure.
+    // The attempts with the correct password while locked changed nothing.
+    expectPasswordUnchanged();
     changePassword(phone, PASSWORD, NEW_PASSWORD).andExpect(status().isNoContent());
   }
 
