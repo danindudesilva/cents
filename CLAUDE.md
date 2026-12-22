@@ -12,6 +12,7 @@ Work items are GitHub issues: read the task with `gh issue view <n>` before plan
 ## Domain rules
 - Money is integer cents (long / BIGINT) wrapped in Money. Never double or float.
 - Every create/update/delete takes an Idempotency-Key; the change and the key are saved in one transaction.
+  Exceptions (auth endpoints that change only sessions or credentials) are listed in ADR-003.
 - Updates carry the client's version; stale version -> 409, or a per-item "conflict" outcome in sync push (ADR-002).
 - Dates and month boundaries use Asia/Colombo.
 
