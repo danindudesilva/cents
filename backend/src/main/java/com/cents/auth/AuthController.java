@@ -6,6 +6,7 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Sign up, log in, refresh, logout and change password. None takes an Idempotency-Key (ADR-003): a
  * refresh token is single-use by design, logout is safe to repeat (a second call gets 401, which
  * the app treats as signed out), a repeated sign up gets 409 and creates nothing, so the app logs
- * in instead, and a repeated password change is recognised from the stored hash.
+ * in instead. Change password will take one once the idempotency store exists (#33).
  */
 @RestController
 @RequestMapping("/v1/auth")
@@ -134,7 +135,7 @@ class AuthController {
 
   /**
    * A wrong current password is 403, not 401: the token is valid, and 401 tells the app its session
-   * is gone (ADR-003). No Idempotency-Key: a retry is recognised from the stored hash.
+   * is gone (ADR-003). No Idempotency-Key yet: it comes with the idempotency store (#33).
    */
   @PostMapping("/password")
   @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -148,6 +149,13 @@ class AuthController {
       case CHANGED -> {}
       case WRONG_CURRENT_PASSWORD -> throw problem(HttpStatus.FORBIDDEN, WRONG_CURRENT_PASSWORD);
       case LOCKED_OUT -> throw problem(HttpStatus.TOO_MANY_REQUESTS, LOCKED_OUT);
+      case SESSION_ENDED -> {
+        // The same response as a revoked token at the filter (SecurityConfig).
+        ErrorResponseException signedOut =
+            problem(HttpStatus.UNAUTHORIZED, SecurityConfig.SIGN_IN_AGAIN);
+        signedOut.getHeaders().set(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+        throw signedOut;
+      }
     }
   }
 

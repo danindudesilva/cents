@@ -1,5 +1,6 @@
 package com.cents.auth;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -9,16 +10,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.cents.IntegrationTest;
 import com.cents.MutableClock;
+import com.cents.auth.AccountService.ChangePasswordOutcome;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -37,6 +46,10 @@ class ChangePasswordIntegrationTest extends IntegrationTest {
   @Autowired MockMvc mvc;
   @Autowired ObjectMapper mapper;
   @Autowired MutableClock clock;
+  @Autowired JdbcClient jdbc;
+  @Autowired TransactionTemplate transactions;
+  @Autowired AccountService accounts;
+  @Autowired SessionService sessions;
 
   private String email;
 
@@ -133,6 +146,61 @@ class ChangePasswordIntegrationTest extends IntegrationTest {
     result.andExpect(status().isTooManyRequests()).andExpect(jsonPath("$.detail").value(LOCKED));
   }
 
+  private UUID accountId() {
+    return jdbc.sql("SELECT id FROM account WHERE email = ?")
+        .param(email)
+        .query(UUID.class)
+        .single();
+  }
+
+  /**
+   * Changes the password to NEW_PASSWORD from {@code session} and holds the transaction open while
+   * {@code concurrent} runs, until it waits on a lock. Returns {@code concurrent}'s outcome.
+   */
+  private ChangePasswordOutcome whileAChangeIsUncommitted(
+      UUID account, UUID session, Callable<ChangePasswordOutcome> concurrent) throws Exception {
+    CountDownLatch changed = new CountDownLatch(1);
+    CountDownLatch commit = new CountDownLatch(1);
+    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+      Future<?> first =
+          pool.submit(() ->
+              transactions.executeWithoutResult(status -> {
+                assertThat(accounts.changePassword(account, session, PASSWORD, NEW_PASSWORD))
+                    .isEqualTo(ChangePasswordOutcome.CHANGED);
+                changed.countDown();
+                await(commit);
+              }));
+      await(changed);
+      Future<ChangePasswordOutcome> second = pool.submit(concurrent);
+      waitUntilABackendWaitsOnALock();
+      commit.countDown();
+      first.get();
+      return second.get();
+    }
+  }
+
+  private static void await(CountDownLatch latch) {
+    try {
+      latch.await();
+    } catch (InterruptedException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private void waitUntilABackendWaitsOnALock() throws InterruptedException {
+    for (int i = 0; i < 100; i++) {
+      boolean waiting =
+          jdbc.sql("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock')")
+              .query(Boolean.class)
+              .single();
+      if (waiting) {
+        return;
+      }
+      Thread.sleep(50);
+    }
+    throw new IllegalStateException("The second change never waited on the lockout row");
+  }
+
   // AC-AUTH-10
 
   @Test
@@ -177,15 +245,15 @@ class ChangePasswordIntegrationTest extends IntegrationTest {
     expectSignedIn(stranger);
   }
 
-  /** ADR-003: no Idempotency-Key. A retry's current password fails but its new one is stored. */
+  /** No retry rule until change password takes an Idempotency-Key (#33, ADR-003). */
   @Test
-  void aRetryAfterALostResponseSucceedsAndCountsNoFailure() throws Exception {
+  void aRetryAfterALostResponseIsRefusedAndTheNewPasswordStays() throws Exception {
     JsonNode phone = signUp(email);
     changePassword(phone, PASSWORD, NEW_PASSWORD).andExpect(status().isNoContent());
 
-    for (int i = 0; i < AccountService.MAX_FAILURES; i++) {
-      changePassword(phone, PASSWORD, NEW_PASSWORD).andExpect(status().isNoContent());
-    }
+    changePassword(phone, PASSWORD, NEW_PASSWORD)
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.detail").value(INCORRECT_CURRENT));
 
     logInAs(NEW_PASSWORD).andExpect(status().isOk());
   }
@@ -241,6 +309,58 @@ class ChangePasswordIntegrationTest extends IntegrationTest {
     expectSignedIn(otherPhone);
   }
 
+  /** Not mistaken for a retry: a wrong current password is refused whatever the new one is. */
+  @Test
+  void aWrongCurrentPasswordIsRefusedEvenWhenTheNewOneIsTheStoredPassword() throws Exception {
+    JsonNode thisPhone = signUp(email);
+    JsonNode otherPhone = logIn(PASSWORD);
+
+    changePassword(thisPhone, WRONG, PASSWORD)
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.detail").value(INCORRECT_CURRENT));
+
+    expectSignedIn(otherPhone);
+  }
+
+  /**
+   * Phone A's change holds the lock while phone B's waits. A signed B out, so B must not overwrite
+   * A's password, even though B's current password was right when it started.
+   */
+  @Test
+  void aChangeThatWaitedOnAnotherPhonesChangeFindsItselfSignedOut() throws Exception {
+    signUp(email);
+    UUID account = accountId();
+    UUID phoneA = sessions.start(account).sessionId();
+    UUID phoneB = sessions.start(account).sessionId();
+
+    ChangePasswordOutcome second =
+        whileAChangeIsUncommitted(
+            account,
+            phoneA,
+            () -> accounts.changePassword(account, phoneB, PASSWORD, "phone b's new"));
+
+    assertThat(second).isEqualTo(ChangePasswordOutcome.SESSION_ENDED);
+    logInAs(NEW_PASSWORD).andExpect(status().isOk());
+    assertThat(sessions.isActive(phoneA)).isTrue();
+  }
+
+  /** A double submit from one phone: the second checks against the hash the first stored. */
+  @Test
+  void aChangeThatWaitedOnTheSamePhonesChangeChecksTheNewHash() throws Exception {
+    signUp(email);
+    UUID account = accountId();
+    UUID phone = sessions.start(account).sessionId();
+
+    ChangePasswordOutcome second =
+        whileAChangeIsUncommitted(
+            account,
+            phone,
+            () -> accounts.changePassword(account, phone, PASSWORD, "second new one"));
+
+    assertThat(second).isEqualTo(ChangePasswordOutcome.WRONG_CURRENT_PASSWORD);
+    logInAs(NEW_PASSWORD).andExpect(status().isOk());
+  }
+
   // AC-AUTH-13
 
   @Test
@@ -269,6 +389,8 @@ class ChangePasswordIntegrationTest extends IntegrationTest {
     expectLocked(logInAs(PASSWORD));
 
     clock.advance(AccountService.LOCKOUT_WINDOW);
+    expectPasswordUnchanged(); // The attempt with the correct password while locked changed
+    // nothing.
     changePassword(phone, PASSWORD, NEW_PASSWORD).andExpect(status().isNoContent());
   }
 

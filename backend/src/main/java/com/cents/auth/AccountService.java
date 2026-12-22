@@ -28,7 +28,9 @@ public class AccountService {
   public enum ChangePasswordOutcome {
     CHANGED,
     WRONG_CURRENT_PASSWORD,
-    LOCKED_OUT
+    LOCKED_OUT,
+    /** A concurrent change signed this session out while this request waited for the lock. */
+    SESSION_ENDED
   }
 
   /** {@code session} is set only when signed in. */
@@ -92,32 +94,36 @@ public class AccountService {
 
   /**
    * Stores the new password and signs out every other session of the account; {@code sessionId}
-   * stays signed in. A wrong current password counts toward the login lockout. A retry after a lost
-   * response (the new password is already stored) counts as changed and changes nothing more.
+   * stays signed in. A wrong current password counts toward the login lockout. There is no retry
+   * rule: a repeat after a lost response gets WRONG_CURRENT_PASSWORD, until change password takes
+   * an Idempotency-Key (ADR-003).
    *
-   * <p>The lockout row lock serialises changes for one account, as it does logins.
+   * <p>The lockout row lock serialises changes for one account, as it does logins. The session and
+   * the hash are read after it is held, so a request that waited sees a concurrent change: it
+   * returns SESSION_ENDED if that change signed it out, and checks against the new hash otherwise.
+   * The email is read before the lock, which is safe because it never changes.
    */
   @Transactional
   public ChangePasswordOutcome changePassword(
       UUID accountId, UUID sessionId, String currentPassword, String newPassword) {
-    AccountRepository.Account account =
+    String email =
         accounts
-            .findById(accountId)
+            .findEmail(accountId)
             .orElseThrow(() -> new IllegalStateException("No account for an active session"));
     Instant now = clock.instant();
-    Optional<Instant> lockedUntil = lockouts.lockRow(account.email());
+    Optional<Instant> lockedUntil = lockouts.lockRow(email);
+    if (!sessions.isActive(sessionId)) {
+      return ChangePasswordOutcome.SESSION_ENDED;
+    }
     if (lockedUntil.isPresent() && now.isBefore(lockedUntil.get())) {
       return ChangePasswordOutcome.LOCKED_OUT;
     }
-    if (!hasher.matches(currentPassword, account.passwordHash())) {
-      if (hasher.matches(newPassword, account.passwordHash())) {
-        return ChangePasswordOutcome.CHANGED;
-      }
-      recordFailure(account.email(), now);
+    if (!hasher.matches(currentPassword, accounts.findPasswordHash(accountId))) {
+      recordFailure(email, now);
       return ChangePasswordOutcome.WRONG_CURRENT_PASSWORD;
     }
     accounts.updatePasswordHash(accountId, hasher.hash(newPassword));
-    lockouts.clear(account.email());
+    lockouts.clear(email);
     sessions.revokeOthers(accountId, sessionId);
     return ChangePasswordOutcome.CHANGED;
   }
