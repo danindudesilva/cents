@@ -18,6 +18,14 @@ class AccountRepository {
     }
   }
 
+  record Account(String email, String passwordHash) {
+
+    @Override
+    public String toString() {
+      return "Account[email=[REDACTED], passwordHash=[REDACTED]]";
+    }
+  }
+
   private final JdbcClient jdbc;
 
   AccountRepository(JdbcClient jdbc) {
@@ -45,5 +53,16 @@ class AccountRepository {
         .query((rs, row) ->
             new Credentials(rs.getObject("id", UUID.class), rs.getString("password_hash")))
         .optional();
+  }
+
+  Optional<Account> findById(UUID id) {
+    return jdbc.sql("SELECT email, password_hash FROM account WHERE id = ?")
+        .param(id)
+        .query((rs, row) -> new Account(rs.getString("email"), rs.getString("password_hash")))
+        .optional();
+  }
+
+  void updatePasswordHash(UUID id, String passwordHash) {
+    jdbc.sql("UPDATE account SET password_hash = ? WHERE id = ?").params(passwordHash, id).update();
   }
 }

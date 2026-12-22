@@ -77,6 +77,12 @@ public class SessionService {
     repository.revoke(sessionId, clock.instant());
   }
 
+  /** Signs out every session of the account except {@code keepSessionId} (AC-AUTH-10). */
+  @Transactional
+  public void revokeOthers(UUID accountId, UUID keepSessionId) {
+    repository.revokeOthers(accountId, keepSessionId, clock.instant());
+  }
+
   public boolean isActive(UUID sessionId) {
     return repository.isActive(sessionId, clock.instant());
   }

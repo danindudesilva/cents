@@ -1,6 +1,7 @@
 package com.cents.auth;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
@@ -17,9 +18,10 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Sign up, log in, refresh and logout. None takes an Idempotency-Key (ADR-003): a refresh token is
- * single-use by design, logout is safe to repeat (a second call gets 401, which the app treats as
- * signed out), and a repeated sign up gets 409 and creates nothing, so the app logs in instead.
+ * Sign up, log in, refresh, logout and change password. None takes an Idempotency-Key (ADR-003): a
+ * refresh token is single-use by design, logout is safe to repeat (a second call gets 401, which
+ * the app treats as signed out), a repeated sign up gets 409 and creates nothing, so the app logs
+ * in instead, and a repeated password change is recognised from the stored hash.
  */
 @RestController
 @RequestMapping("/v1/auth")
@@ -28,6 +30,8 @@ class AuthController {
   static final String EMAIL_TAKEN = "An account with this email already exists";
   static final String WRONG_CREDENTIALS = "Email or password is incorrect";
   static final String LOCKED_OUT = "Too many attempts. Try again in 15 minutes";
+  static final String WRONG_CURRENT_PASSWORD = "Current password is incorrect";
+  static final String SAME_PASSWORD = "Choose a password different from your current one";
 
   /** The email is normalised before validation, so surrounding spaces aren't an invalid email. */
   record SignUpRequest(
@@ -48,6 +52,24 @@ class AuthController {
     @Override
     public String toString() {
       return "LogInRequest[email=[REDACTED], password=[REDACTED]]";
+    }
+  }
+
+  record ChangePasswordRequest(
+      @NotBlank String currentPassword, @PasswordLength String newPassword) {
+
+    /**
+     * Reported on {@code newPassword}: Bean Validation names a boolean {@code isX()} property "x".
+     * Checked before any password check, so it reveals nothing (AC-AUTH-13).
+     */
+    @AssertTrue(message = SAME_PASSWORD)
+    boolean isNewPassword() {
+      return newPassword == null || !newPassword.equals(currentPassword);
+    }
+
+    @Override
+    public String toString() {
+      return "ChangePasswordRequest[currentPassword=[REDACTED], newPassword=[REDACTED]]";
     }
   }
 
@@ -108,6 +130,25 @@ class AuthController {
   @ResponseStatus(HttpStatus.NO_CONTENT)
   void logout(@AuthenticationPrincipal Jwt jwt) {
     sessions.revoke(JwtService.sessionId(jwt));
+  }
+
+  /**
+   * A wrong current password is 403, not 401: the token is valid, and 401 tells the app its session
+   * is gone (ADR-003). No Idempotency-Key: a retry is recognised from the stored hash.
+   */
+  @PostMapping("/password")
+  @ResponseStatus(HttpStatus.NO_CONTENT)
+  void changePassword(
+      @AuthenticationPrincipal Jwt jwt, @Valid @RequestBody ChangePasswordRequest request) {
+    switch (accounts.changePassword(
+        JwtService.accountId(jwt),
+        JwtService.sessionId(jwt),
+        request.currentPassword(),
+        request.newPassword())) {
+      case CHANGED -> {}
+      case WRONG_CURRENT_PASSWORD -> throw problem(HttpStatus.FORBIDDEN, WRONG_CURRENT_PASSWORD);
+      case LOCKED_OUT -> throw problem(HttpStatus.TOO_MANY_REQUESTS, LOCKED_OUT);
+    }
   }
 
   private TokenResponse tokens(IssuedSession session) {

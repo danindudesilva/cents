@@ -86,6 +86,10 @@ public class JwtService {
     return decoder.decode(token);
   }
 
+  static UUID accountId(Jwt jwt) {
+    return UUID.fromString(jwt.getSubject());
+  }
+
   static UUID sessionId(Jwt jwt) {
     return UUID.fromString(jwt.getClaimAsString(SESSION_CLAIM));
   }
