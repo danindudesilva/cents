@@ -220,7 +220,8 @@ stays fully usable offline. After the same account signs in, queued changes sync
 
 **Accounts and deletion**
 - Email is unique, compared case-insensitively. Passwords are 10–128 characters.
-- A session stays valid for 60 days after its last successful refresh. A session refresh is single-use.
+- A session stays valid for 60 days after its last successful refresh. A session refresh is single-use, except
+  that a retry after a lost refresh response still succeeds (see §7).
 - Deleting an expense or an account is permanent. There is no undo or recycle bin.
 - Local data belongs to one account and is never shown to, counted for or synced by another account.
 
@@ -272,7 +273,9 @@ No error ever loses data the user has saved, except account deletion, which the 
 - All traffic is encrypted in transit and passwords are never stored or logged in readable form.
 - Session credentials are kept in the phone's secure storage, never in plain app storage.
 - Short-lived access lasts 15 minutes. A session lasts 60 days, extended by each refresh. Each refresh replaces the
-  previous credential, and reuse of an old one signs out that session.
+  previous credential, and reuse of an old one signs out that session. Exception: if the old credential comes back
+  and its replacement has never been used (the response was lost), the refresh succeeds and the unused
+  replacement stops working.
 - Logs contain no passwords, tokens, notes or amounts tied to an email.
 - Server data for a deleted account is purged immediately. Backups containing it expire within 14 days.
 

@@ -87,13 +87,34 @@ class AuthIntegrationTest extends IntegrationTest {
   }
 
   @Test
-  void reusingARefreshTokenSignsTheSessionOut() throws Exception {
-    String body = refresh(session.refreshToken()).andReturn().getResponse().getContentAsString();
-    String newRefreshToken = mapper.readTree(body).get("refreshToken").asString();
+  void reusingARefreshTokenAfterItsSuccessorWasUsedSignsTheSessionOut() throws Exception {
+    String successor = refreshTokenFrom(refresh(session.refreshToken()));
+    String latest = refreshTokenFrom(refresh(successor));
 
     expectUnauthorized(refresh(session.refreshToken()), session.refreshToken());
-    expectUnauthorized(refresh(newRefreshToken), newRefreshToken);
+    expectUnauthorized(refresh(latest), latest);
     expectUnauthorized(logout(accessToken), accessToken);
+  }
+
+  @Test
+  void retryingARefreshWhoseResponseWasLostSucceeds() throws Exception {
+    refresh(session.refreshToken()).andExpect(status().isOk()); // Response lost on the way back.
+
+    String body =
+        refresh(session.refreshToken())
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    JsonNode tokens = mapper.readTree(body);
+
+    refresh(tokens.get("refreshToken").asString()).andExpect(status().isOk());
+    logout(tokens.get("accessToken").asString()).andExpect(status().isNoContent());
+  }
+
+  private String refreshTokenFrom(ResultActions result) throws Exception {
+    String body = result.andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    return mapper.readTree(body).get("refreshToken").asString();
   }
 
   @Test

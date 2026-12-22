@@ -30,13 +30,18 @@ class SessionRepository {
   }
 
   /**
-   * Locks the token and its session until the transaction ends, so a concurrent refresh of the same
-   * token waits and then sees it as used.
+   * Locks the token and its session until the transaction ends. Every refresh in a session locks
+   * the session row, so refreshes of one session (including of the successor) run one at a time.
+   *
+   * <p>The successor is read in a second statement, after the lock is held: a statement that waited
+   * for the lock re-reads only the rows it locked, so a joined successor row could be stale and a
+   * replay racing the successor's refresh would be mistaken for a retry.
    */
   Optional<TokenRecord> findTokenForUpdate(byte[] hash) {
     return jdbc.sql(
             """
-            SELECT t.session_id, s.account_id, t.used_at, s.expires_at, s.revoked_at
+            SELECT t.session_id, s.account_id, t.used_at, s.expires_at, s.revoked_at,
+                   t.successor_hash
             FROM session_token t JOIN session s ON s.id = t.session_id
             WHERE t.hash = ?
             FOR UPDATE
@@ -48,12 +53,42 @@ class SessionRepository {
                 rs.getObject("account_id", UUID.class),
                 instant(rs.getObject("used_at", OffsetDateTime.class)),
                 instant(rs.getObject("expires_at", OffsetDateTime.class)),
-                instant(rs.getObject("revoked_at", OffsetDateTime.class))))
-        .optional();
+                instant(rs.getObject("revoked_at", OffsetDateTime.class)),
+                rs.getBytes("successor_hash"),
+                null))
+        .optional()
+        .map(this::withSuccessorUsedAt);
+  }
+
+  private TokenRecord withSuccessorUsedAt(TokenRecord token) {
+    if (token.successorHash() == null) {
+      return token;
+    }
+    Instant successorUsedAt =
+        jdbc.sql("SELECT used_at FROM session_token WHERE hash = ?")
+            .param(token.successorHash())
+            .query(OffsetDateTime.class)
+            .optional()
+            .map(OffsetDateTime::toInstant)
+            .orElse(null);
+    return new TokenRecord(
+        token.sessionId(),
+        token.accountId(),
+        token.usedAt(),
+        token.expiresAt(),
+        token.revokedAt(),
+        token.successorHash(),
+        successorUsedAt);
   }
 
   void markTokenUsed(byte[] hash, Instant now) {
     jdbc.sql("UPDATE session_token SET used_at = ? WHERE hash = ?").params(utc(now), hash).update();
+  }
+
+  void setSuccessor(byte[] hash, byte[] successorHash) {
+    jdbc.sql("UPDATE session_token SET successor_hash = ? WHERE hash = ?")
+        .params(successorHash, hash)
+        .update();
   }
 
   void extendSession(UUID id, Instant expiresAt) {

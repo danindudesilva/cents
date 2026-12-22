@@ -1,6 +1,7 @@
 package com.cents.auth;
 
 import static com.cents.auth.RefreshDecision.REJECT;
+import static com.cents.auth.RefreshDecision.REROTATE;
 import static com.cents.auth.RefreshDecision.REVOKE;
 import static com.cents.auth.RefreshDecision.ROTATE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -15,9 +16,26 @@ class RefreshDecisionTest {
   private static final Instant NOW = Instant.parse("2026-03-01T00:00:00Z");
   private static final Instant LATER = NOW.plus(Duration.ofDays(1));
   private static final Instant EARLIER = NOW.minusSeconds(1);
+  private static final byte[] SUCCESSOR = new byte[32];
 
   private static TokenRecord token(Instant usedAt, Instant expiresAt, Instant revokedAt) {
-    return new TokenRecord(UUID.randomUUID(), UUID.randomUUID(), usedAt, expiresAt, revokedAt);
+    return token(usedAt, expiresAt, revokedAt, null, null);
+  }
+
+  private static TokenRecord token(
+      Instant usedAt,
+      Instant expiresAt,
+      Instant revokedAt,
+      byte[] successorHash,
+      Instant successorUsedAt) {
+    return new TokenRecord(
+        UUID.randomUUID(),
+        UUID.randomUUID(),
+        usedAt,
+        expiresAt,
+        revokedAt,
+        successorHash,
+        successorUsedAt);
   }
 
   @Test
@@ -26,8 +44,32 @@ class RefreshDecisionTest {
   }
 
   @Test
-  void revokesTheSessionWhenAUsedTokenIsPresented() {
+  void revokesTheSessionWhenAUsedTokenIsPresentedAfterItsSuccessorWasUsed() {
+    assertThat(RefreshDecision.decide(token(EARLIER, LATER, null, SUCCESSOR, EARLIER), NOW))
+        .isEqualTo(REVOKE);
+  }
+
+  @Test
+  void revokesAUsedTokenWithNoRecordedSuccessor() {
     assertThat(RefreshDecision.decide(token(EARLIER, LATER, null), NOW)).isEqualTo(REVOKE);
+  }
+
+  @Test
+  void rotatesAgainWhenAUsedTokenComesBackAndItsSuccessorWasNeverUsed() {
+    assertThat(RefreshDecision.decide(token(EARLIER, LATER, null, SUCCESSOR, null), NOW))
+        .isEqualTo(REROTATE);
+  }
+
+  @Test
+  void rejectsARetryWhenTheSessionHasExpired() {
+    assertThat(RefreshDecision.decide(token(EARLIER, EARLIER, null, SUCCESSOR, null), NOW))
+        .isEqualTo(REJECT);
+  }
+
+  @Test
+  void rejectsARetryWhenTheSessionWasRevoked() {
+    assertThat(RefreshDecision.decide(token(EARLIER, LATER, EARLIER, SUCCESSOR, null), NOW))
+        .isEqualTo(REJECT);
   }
 
   @Test

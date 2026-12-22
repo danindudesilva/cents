@@ -7,6 +7,7 @@ import com.cents.MutableClock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.support.TransactionTemplate;
 
 class SessionServiceIntegrationTest extends IntegrationTest {
 
@@ -27,6 +29,7 @@ class SessionServiceIntegrationTest extends IntegrationTest {
   @Autowired SessionService sessions;
   @Autowired JdbcClient jdbc;
   @Autowired MutableClock clock;
+  @Autowired TransactionTemplate transactions;
 
   private UUID accountId;
 
@@ -110,13 +113,51 @@ class SessionServiceIntegrationTest extends IntegrationTest {
   }
 
   @Test
-  void reusingAnOldTokenRevokesTheSession() {
+  void reusingAnOldTokenAfterItsSuccessorWasUsedRevokesTheSession() {
     IssuedSession started = sessions.start(accountId);
     IssuedSession refreshed = sessions.refresh(started.refreshToken()).orElseThrow();
+    IssuedSession latest = sessions.refresh(refreshed.refreshToken()).orElseThrow();
 
     assertThat(sessions.refresh(started.refreshToken())).isEmpty();
     assertThat(sessions.isActive(started.sessionId())).isFalse();
-    assertThat(sessions.refresh(refreshed.refreshToken())).isEmpty();
+    assertThat(sessions.refresh(latest.refreshToken())).isEmpty();
+  }
+
+  @Test
+  void retryingTheOldTokenAfterALostResponseRotatesAgain() {
+    IssuedSession started = sessions.start(accountId);
+    sessions.refresh(started.refreshToken()).orElseThrow(); // Response lost on the way back.
+    clock.advance(Duration.ofMinutes(1));
+
+    IssuedSession retried = sessions.refresh(started.refreshToken()).orElseThrow();
+
+    assertThat(retried.sessionId()).isEqualTo(started.sessionId());
+    assertThat(sessions.isActive(started.sessionId())).isTrue();
+    assertThat(expiresAt(started.sessionId())).isEqualTo(clock.instant().plus(SIXTY_DAYS));
+    assertThat(sessions.refresh(retried.refreshToken())).isPresent();
+  }
+
+  @Test
+  void theDiscardedSuccessorNoLongerWorksAndRevokesIfPresented() {
+    IssuedSession started = sessions.start(accountId);
+    IssuedSession lost = sessions.refresh(started.refreshToken()).orElseThrow();
+    IssuedSession retried = sessions.refresh(started.refreshToken()).orElseThrow();
+
+    assertThat(sessions.refresh(lost.refreshToken())).isEmpty();
+    assertThat(sessions.isActive(started.sessionId())).isFalse();
+    assertThat(sessions.refresh(retried.refreshToken())).isEmpty();
+  }
+
+  @Test
+  void retryingTheSameOldTokenSeveralTimesKeepsWorking() {
+    IssuedSession started = sessions.start(accountId);
+    sessions.refresh(started.refreshToken()).orElseThrow();
+    sessions.refresh(started.refreshToken()).orElseThrow();
+
+    IssuedSession third = sessions.refresh(started.refreshToken()).orElseThrow();
+
+    assertThat(sessions.isActive(started.sessionId())).isTrue();
+    assertThat(sessions.refresh(third.refreshToken())).isPresent();
   }
 
   @Test
@@ -153,12 +194,12 @@ class SessionServiceIntegrationTest extends IntegrationTest {
     assertThat(sessions.isActive(UUID.randomUUID())).isFalse();
   }
 
-  @Test
   /**
-   * Until T07's grace rule, the second refresh counts as reuse: one succeeds, then the session is
-   * revoked. T07 is expected to change this test.
+   * The second refresh sees the token used and its successor unused, so it is treated as a retry
+   * after a lost response: both succeed and only the later token stays live.
    */
-  void twoConcurrentRefreshesOfOneTokenSucceedOnceThenRevoke() throws Exception {
+  @Test
+  void twoConcurrentRefreshesOfOneTokenBothSucceedAndOnlyTheLaterTokenStaysLive() throws Exception {
     IssuedSession started = sessions.start(accountId);
     CountDownLatch go = new CountDownLatch(1);
     Callable<Optional<IssuedSession>> refresh =
@@ -167,15 +208,79 @@ class SessionServiceIntegrationTest extends IntegrationTest {
           return sessions.refresh(started.refreshToken());
         };
 
+    List<IssuedSession> issued;
     try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
       Future<Optional<IssuedSession>> first = pool.submit(refresh);
       Future<Optional<IssuedSession>> second = pool.submit(refresh);
       go.countDown();
+      issued = List.of(first.get().orElseThrow(), second.get().orElseThrow());
+    }
 
-      long succeeded =
-          List.of(first.get(), second.get()).stream().filter(Optional::isPresent).count();
-      assertThat(succeeded).isEqualTo(1);
+    String successor =
+        jdbc.sql("SELECT encode(successor_hash, 'hex') FROM session_token WHERE hash = ?")
+            .param(RefreshTokens.hash(started.refreshToken()))
+            .query(String.class)
+            .single();
+    IssuedSession live =
+        issued.stream()
+            .filter(s ->
+                HexFormat.of().formatHex(RefreshTokens.hash(s.refreshToken())).equals(successor))
+            .findFirst()
+            .orElseThrow();
+    assertThat(sessions.isActive(started.sessionId())).isTrue();
+    assertThat(sessions.refresh(live.refreshToken())).isPresent();
+  }
+
+  /**
+   * The successor is being refreshed (holding the session lock) while the predecessor is replayed.
+   * Once the successor's refresh commits, the replay must see the successor as used and revoke.
+   */
+  @Test
+  void replayingTheOldTokenWhileItsSuccessorIsBeingRefreshedRevokesTheSession() throws Exception {
+    IssuedSession started = sessions.start(accountId);
+    IssuedSession successor = sessions.refresh(started.refreshToken()).orElseThrow();
+    CountDownLatch successorRefreshed = new CountDownLatch(1);
+    CountDownLatch commit = new CountDownLatch(1);
+
+    try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+      Future<?> honest =
+          pool.submit(() ->
+              transactions.executeWithoutResult(status -> {
+                sessions.refresh(successor.refreshToken()).orElseThrow();
+                successorRefreshed.countDown();
+                await(commit);
+              }));
+      await(successorRefreshed);
+      Future<Optional<IssuedSession>> replay =
+          pool.submit(() -> sessions.refresh(started.refreshToken()));
+      waitUntilABackendWaitsOnALock();
+      commit.countDown();
+      honest.get();
+
+      assertThat(replay.get()).isEmpty();
     }
     assertThat(sessions.isActive(started.sessionId())).isFalse();
+  }
+
+  private static void await(CountDownLatch latch) {
+    try {
+      latch.await();
+    } catch (InterruptedException e) {
+      throw new IllegalStateException(e);
+    }
+  }
+
+  private void waitUntilABackendWaitsOnALock() throws InterruptedException {
+    for (int i = 0; i < 100; i++) {
+      boolean waiting =
+          jdbc.sql("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock')")
+              .query(Boolean.class)
+              .single();
+      if (waiting) {
+        return;
+      }
+      Thread.sleep(50);
+    }
+    throw new IllegalStateException("The replay never waited on the session lock");
   }
 }
