@@ -1,7 +1,7 @@
 # ADR-003: Authentication and sessions
 
 Status: Accepted · 2026-12-20 · Amended 2026-12-21 (Idempotency-Key exemption, #27; flaky-network exception
-signed off and implemented, #30) · Amendment proposed 2026-12-22 (sign up without Idempotency-Key, lockout
+signed off and implemented, #30) · Amended 2026-12-22 (sign up and log in without Idempotency-Key, lockout
 window, #28)
 
 ## Context
@@ -28,14 +28,14 @@ deleting the account signs out all phones (AC-AUTH-10, AC-SET-08). Lockout is 5 
   phone. These calls change only the session. A refresh token is single-use, so the token already identifies the
   request, and a lost response is handled by the flaky-network exception (T07). A repeated logout gets 401, which
   the app treats as signed out. Change password and delete account decide this in their own tasks.
-- **No Idempotency-Key on sign up or log in** (proposed, 2026-12-22, #28). A retry after a lost response gets 409 "An
+- **No Idempotency-Key on sign up or log in** (amendment, 2026-12-22, #28). A retry after a lost response gets 409 "An
   account with this email already exists" (E12), and the app logs in with the same credentials instead. The
   unique normalised email means a retry can never create a second account. Sign up needs no idempotency store.
   **Log in** is exempt too: a retry is just another login. A lost response leaves an unused session, which
   expires after 60 days.
 - **Passwords:** Argon2id. **Challenge:** BCrypt silently ignores bytes beyond 72, and §5 allows 128 chars.
 - **Lockout:** failures are counted in Postgres per normalised email (trimmed, lower-cased), so the count
-  survives a restart. The response never reveals which credential was wrong (AC-AUTH-05). Proposed detail (#28):
+  survives a restart. The response never reveals which credential was wrong (AC-AUTH-05). Detail (amendment, #28):
   5 failures within any 15 minutes (a sliding window, kept as one `login_lockout` row per email) lock the email
   until 15 min after the 5th. Attempts while locked aren't counted and don't extend it. A successful login clears
   the failures. Emails with no account are counted and locked the same way, and a login for one still runs an
