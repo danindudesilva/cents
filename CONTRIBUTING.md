@@ -3,7 +3,8 @@
 ## Git flow
 
 - `develop` is the default branch, and all work merges into it. `main` holds released versions only.
-- Each issue gets one branch from an up-to-date `develop`, named `feature/<issue>-<slug>`.
+- Each issue gets one branch from an up-to-date `develop`, named `feature/<issue>-<slug>`, or
+  `chore/<issue>-<slug>` for tooling and docs.
 - Commit subjects use a type prefix: `feat:`, `fix:`, `test:`, `docs:`, `refactor:` or `chore:`.
 - Never commit to `develop` or `main` directly.
 
