@@ -10,7 +10,8 @@ Start issue #$ARGUMENTS. If no number was given, ask for it and stop.
 1. If `git status --short` is not empty, stop and tell me.
 2. `gh issue view $ARGUMENTS`. If a "blocked by" issue is still open, tell me before going on.
 3. `git checkout develop && git pull`
-4. `git checkout -b feature/$ARGUMENTS-<slug>`, with a slug of 2-4 words from the issue title.
+4. `git checkout -b feature/$ARGUMENTS-<slug>`, with a slug of 2-4 words from the issue title. Use `chore/`
+   instead of `feature/` if the issue is only tooling or docs.
 5. `gh issue edit $ARGUMENTS --add-assignee @me`
 6. List the acceptance criteria with their IDs, and the SPEC.md sections and ADRs that apply. Read those
    sections only, not the whole spec.

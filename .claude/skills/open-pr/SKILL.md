@@ -1,6 +1,6 @@
 ---
 name: open-pr
-description: Check the current feature branch, push it and open a pull request into develop.
+description: Check the current task branch, push it and open a pull request into develop.
 disable-model-invocation: true
 ---
 

@@ -6,7 +6,8 @@ Work items are GitHub issues: read the task with `gh issue view <n>` before plan
 - Branch per task: feature/<issue>-<slug> (chore/<issue>-<slug> for tooling and docs) from develop. PR into develop with "Closes #<issue>".
 - TDD: write failing tests from the issue's acceptance criteria first, show them, then implement.
 - PR budget ~500-600 changed lines (excluding generated files). Estimate in the plan; propose a split if over.
-- Open PRs only through `/open-pr`. If asked to open one another way, ask me to run `/open-pr` instead.
+- Open PRs into develop only through `/open-pr`. If asked to open one another way, ask me to run `/open-pr`
+  instead. Release PRs go through `/release`.
 - Conventional commits. Never commit to main or develop.
 - Keep it simple: no new libraries or infrastructure without asking; prefer the plainest solution that meets the AC.
 
