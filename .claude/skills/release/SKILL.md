@@ -14,6 +14,8 @@ Before starting, stop and tell me if:
 - checks on develop are failing, or the milestone `v$ARGUMENTS` still has open issues
 
 While releasing:
-- Show me the release notes before opening the PR.
+- Open the version bump PR yourself, not through `/open-pr`. First run the full checks in `backend/CLAUDE.md`
+  and `mobile/CLAUDE.md`, and stop if any fail. I merge it. Wait until `gh pr view` reports it as merged.
+- Show me the release notes before opening the release PR.
 - I merge the release PR. Wait until `gh pr view` reports it as merged.
 - Ask me before pushing the tag. If a push is denied, stop and do not push another way.
