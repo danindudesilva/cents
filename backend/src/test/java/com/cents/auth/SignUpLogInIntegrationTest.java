@@ -220,6 +220,7 @@ class SignUpLogInIntegrationTest extends IntegrationTest {
         logIn(email, WRONG)
             .andExpect(status().isBadRequest())
             .andExpect(header().doesNotExist("WWW-Authenticate"))
+            .andExpect(jsonPath("$.errors").doesNotExist())
             .andExpect(jsonPath("$.detail").value(INCORRECT))
             .andReturn()
             .getResponse()
