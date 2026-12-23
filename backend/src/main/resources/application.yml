@@ -8,6 +8,10 @@ spring:
     url: jdbc:postgresql://localhost:${POSTGRES_PORT:5432}/${POSTGRES_DB:cents}
     username: ${POSTGRES_USER:cents}
     password: ${POSTGRES_PASSWORD:}
+    hikari:
+      data-source-properties:
+        # Postgres error details repeat the failing row, which would log notes and amounts (SPEC §7).
+        logServerErrorDetail: false
 
 logging:
   pattern:

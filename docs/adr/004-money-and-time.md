@@ -1,6 +1,6 @@
 # ADR-004: Money and time
 
-Status: Accepted · 2026-12-20
+Status: Accepted · 2026-12-20 · Amended 2026-12-23 (one day of tolerance on future dates, #31)
 
 ## Context
 Amounts are whole LKR from 1 to 10,000,000, with "no cents and no fractional arithmetic anywhere" (§5). Totals
@@ -19,6 +19,10 @@ own clock (§5). Budgets apply from the first day of the current month and never
   matter for "today". The server computes it with `LocalDate.now(ZoneId.of("Asia/Colombo"))`. The app uses a
   fixed `Asia/Colombo` zone (UTC+05:30) and never the device zone, and re-reads "today" when it returns to the
   foreground (AC-MON-06).
+- **Future dates** (amendment, 2026-12-23, #31): the server accepts an expense dated up to **tomorrow** in Colombo
+  and rejects later ones. The app still blocks anything after its own today (AC-EXP-03). A phone with a fast
+  clock can save an expense that is "today" locally but "tomorrow" for the server; rejecting it would lose saved
+  data, which §6 forbids.
 - **Budgets:** rows `(account, category_code, effective_month DATE, amount_minor NULL)`. NULL means cleared.
   A month's budget is the latest row with `effective_month ≤ M`. Setting a budget upserts the row for the
   current month.
@@ -26,10 +30,8 @@ own clock (§5). Budgets apply from the first day of the current month and never
 ## Consequences
 - The ×100 mistake is the main risk. It is limited by unit-named fields and the shared test table.
 - Supporting fractional currencies later is a validation change, not a migration.
-- **Spec tension (open question):** a phone with a fast clock can save an expense that is "today" locally but
-  "tomorrow" for the server. The server rejects it (E16), and that loses saved data, which §6 forbids.
-  Recommended: allow ≤ 1 day of tolerance on server validation, or keep the rejected create locally and flag it
-  for the user to fix.
+- An expense can be dated one day ahead on the server. A phone whose clock is more than a day fast can still have
+  a saved expense rejected (E16).
 - Midnight in Colombo is 18:30 UTC. Server jobs and logs stay in UTC, and only date logic uses Colombo.
 
 ## Alternatives rejected
@@ -37,3 +39,5 @@ own clock (§5). Budgets apply from the first day of the current month and never
 - **DECIMAL / floating rupees:** fractional arithmetic the spec forbids. Floats round.
 - **TIMESTAMP for expense dates:** makes the month an expense falls in depend on the time zone.
 - **Device time zone:** a phone set to another zone would move "today" and months.
+- **Rejecting anything after the server's today:** loses an expense the phone already saved, or needs the app to
+  keep rejected creates and ask the user to fix them.
