@@ -12,6 +12,9 @@ public class ColomboDates {
 
   public static final ZoneId COLOMBO = ZoneId.of("Asia/Colombo");
 
+  /** 1 January 4713 BC. Postgres can't store dates much earlier; an insert would fail. */
+  public static final LocalDate EARLIEST_STORABLE = LocalDate.of(-4712, 1, 1);
+
   /** Month M is {@code [M-01, M+1-01)}. */
   public record MonthRange(LocalDate start, LocalDate endExclusive) {
 

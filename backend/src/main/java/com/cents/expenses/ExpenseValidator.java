@@ -2,6 +2,7 @@ package com.cents.expenses;
 
 import com.cents.expenses.ExpenseOutcome.Rejection;
 import com.cents.shared.CategoryCode;
+import com.cents.shared.ColomboDates;
 import com.cents.shared.Money;
 import java.time.LocalDate;
 
@@ -31,7 +32,9 @@ final class ExpenseValidator {
     } catch (IllegalArgumentException e) {
       return rejected(Rejection.INVALID_CATEGORY);
     }
-    if (input.date() == null || input.date().isAfter(today.plusDays(FUTURE_TOLERANCE_DAYS))) {
+    if (input.date() == null
+        || input.date().isBefore(ColomboDates.EARLIEST_STORABLE)
+        || input.date().isAfter(today.plusDays(FUTURE_TOLERANCE_DAYS))) {
       return rejected(Rejection.INVALID_DATE);
     }
     // Postgres can't store NUL in text; the insert would fail and abort the caller's transaction.
