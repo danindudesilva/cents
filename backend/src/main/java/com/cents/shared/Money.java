@@ -23,7 +23,7 @@ public record Money(long amountMinor, String currency) {
     }
   }
 
-  /** The amount of a single expense: Rs 1 to Rs 10,000,000 (SPEC §5, E1). */
+  /** The amount of a single expense or budget: Rs 1 to Rs 10,000,000 (SPEC §5, E1). */
   public static Money expenseAmount(long amountMinor, String currency) {
     Money money = new Money(amountMinor, currency);
     if (amountMinor < MIN_EXPENSE_MINOR || amountMinor > MAX_EXPENSE_MINOR) {

@@ -1,6 +1,6 @@
 # ADR-004: Money and time
 
-Status: Accepted · 2026-12-20 · Amended 2026-12-23 (one day of tolerance on future dates, #31)
+Status: Accepted · 2026-12-20 · Amended 2026-12-23 (one day of tolerance on future dates, #31; phone's month for budgets, #32)
 
 ## Context
 Amounts are whole LKR from 1 to 10,000,000, with "no cents and no fractional arithmetic anywhere" (§5). Totals
@@ -25,7 +25,12 @@ own clock (§5). Budgets apply from the first day of the current month and never
   data, which §6 forbids.
 - **Budgets:** rows `(account, category_code, effective_month DATE, amount_minor NULL)`. NULL means cleared.
   A month's budget is the latest row with `effective_month ≤ M`. Setting a budget upserts the row for the
-  current month.
+  current month. `currency` is NULL when the amount is.
+- **Budget month and version** (amendment, 2026-12-23, #32): "current month" is the phone's when the change was
+  made, sent as `effectiveMonth`, so a budget set in January and synced in February still covers January. The
+  server rejects a month after tomorrow's in Colombo, or before the category's latest row (AC-BUD-02). The version
+  counts per account and category across rows, and 0 means never set. Restarting it each month would let a stale
+  edit pass (AC-BUD-07).
 
 ## Consequences
 - The ×100 mistake is the main risk. It is limited by unit-named fields and the shared test table.
@@ -33,6 +38,7 @@ own clock (§5). Budgets apply from the first day of the current month and never
 - An expense can be dated one day ahead on the server. A phone whose clock is more than a day fast can still have
   a saved expense rejected (E16).
 - Midnight in Colombo is 18:30 UTC. Server jobs and logs stay in UTC, and only date logic uses Colombo.
+- A budget made on a phone whose clock is over a day fast can be rejected near a month's end (E16).
 
 ## Alternatives rejected
 - **Whole-rupee INT without currency:** simplest, but closes the currency seam and invites int32 overflow.
@@ -41,3 +47,4 @@ own clock (§5). Budgets apply from the first day of the current month and never
 - **Device time zone:** a phone set to another zone would move "today" and months.
 - **Rejecting anything after the server's today:** loses an expense the phone already saved, or needs the app to
   keep rejected creates and ask the user to fix them.
+- **The server's month for budgets:** the month the user set the budget in would lose it if the sync came later.
