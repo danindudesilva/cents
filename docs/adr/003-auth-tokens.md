@@ -2,7 +2,8 @@
 
 Status: Accepted · 2026-12-20 · Amended 2026-12-21 (Idempotency-Key exemption, #27; flaky-network exception
 signed off and implemented, #30) · Amended 2026-12-22 (sign up and log in without Idempotency-Key, lockout
-window, #28) · Amended 2026-12-22 (change password, #29)
+window, #28) · Amended 2026-12-22 (change password, #29) · Amended 2026-12-23 (log in returns 400 for wrong
+credentials, #64)
 
 ## Context
 Email + password. Access lasts 15 min and a session lasts 60 days, sliding on refresh. Refresh is single-use, and
@@ -63,6 +64,13 @@ deleting the account signs out all phones (AC-AUTH-10, AC-SET-08). Lockout is 5 
   until 15 min after the 5th. Attempts while locked aren't counted and don't extend it. A successful login clears
   the failures. Emails with no account are counted and locked the same way, and a login for one still runs an
   Argon2 check, so neither the lockout nor the response time reveals whether an account exists.
+- **Wrong login credentials → 400** "Email or password is incorrect" (amendment, 2026-12-23, #64). The body is
+  the same whether or not the email has an account (AC-AUTH-05). Log in takes no HTTP authentication scheme, so
+  a 401 could carry no true `WWW-Authenticate` challenge (RFC 9110 §15.5.2). OAuth 2.0's password grant returns
+  400 `invalid_grant` for wrong resource-owner credentials (RFC 6749 §5.2), and log in follows it. So 401 keeps
+  one meaning across the whole API: a rejected or revoked token. Lockout stays 429. Request validation errors
+  are also 400. The app tells them apart by the body: validation errors carry field `errors`, wrong credentials
+  have none, and the app matches on the `detail`.
 - **On the phone:** the refresh token goes in expo-secure-store and the access token stays in memory only.
   There is one SQLite file per account ID. Logout keeps it and account deletion erases it, so another account
   never sees the data (AC-SET-04..06). The app runs **at most one refresh at a time**: other requests wait for
@@ -93,6 +101,11 @@ deleting the account signs out all phones (AC-AUTH-10, AC-SET-08). Lockout is 5 
 - **401 for a wrong current password:** 401 is about the request's HTTP credentials. Here the token is valid, and
   a 401 must carry a `WWW-Authenticate` challenge (RFC 9110 §15.5.2) that would wrongly say the token failed.
   Leaving the header out to avoid a sign-out breaks that MUST.
+- **401 for wrong login credentials:** a 401 must carry a `WWW-Authenticate` challenge, and log in has none
+  to offer. It would also give 401 a second meaning next to a rejected token, which the app treats as signed out.
+- **403 for wrong login credentials:** change password returns 403 because its request carries a valid token:
+  the server knows who is asking and refuses the action. Log in carries no token, so there is no one to refuse:
+  the email and password in the body are what is being checked.
 - **422 for a wrong current password:** the request is well-formed, so the problem is a refusal, not unprocessable content.
 - **Recognising a change-password retry from the stored hash** (a wrong current password, but the new one is
   already stored, gives 204): it reports success for a typo whose new password is the real one, and it tests
