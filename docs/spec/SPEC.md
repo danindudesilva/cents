@@ -84,6 +84,11 @@ stays fully usable offline. After the same account signs in, queued changes sync
   is signed out (it behaves as in AC-AUTH-08).
 - **AC-AUTH-11:** Given a wrong current password, when I save, then I see "Current password is incorrect".
 - **AC-AUTH-12:** Given I am offline, when I open Change password, then I see "Connect to the internet to change your password".
+- **AC-AUTH-13:** Given a new password the same as my current one, when I save, then I see
+  "Choose a password different from your current one" and the password does not change.
+- **AC-AUTH-14:** Given 5 failed logins or wrong current passwords for my account's email within 15 minutes, when
+  I try to change my password, then I see "Too many attempts. Try again in 15 minutes", even with the correct
+  current password, until 15 minutes pass. Wrong current passwords count toward the AC-AUTH-06 lockout.
 
 ### 4.2 Expenses
 **US-EXP-1:** As a user, I want to record an expense in seconds, online or offline.
@@ -239,13 +244,15 @@ stays fully usable offline. After the same account signs in, queued changes sync
 | E8 | Stale budget edit | "Budget for <category> was changed on another device" | Set it again |
 | E9 | Session expired or signed out remotely | Status "Sign in to resume sync", plus a banner on the month view | Sign in again |
 | E10 | Wrong credentials | "Email or password is incorrect" | Retry |
-| E11 | Login lockout | "Too many attempts. Try again in 15 minutes" | Wait |
+| E11 | Login or change-password lockout | "Too many attempts. Try again in 15 minutes" | Wait |
 | E12 | Email already registered | "An account with this email already exists" | Log in instead |
 | E13 | Weak password | "Use at least 10 characters" | Choose another |
 | E14 | Change password or delete account while offline | "Connect to the internet to …" | Retry when online |
 | E15 | Wrong password when deleting account | "Password is incorrect" and nothing is deleted | Retry |
 | E16 | Sync rejected for a reason not listed above | "Couldn't sync '…'. It has been restored from the server." | Edit again |
 | E17 | App version too old for the server | "Please update Cents to keep syncing" (data kept locally) | Update the app from Play Store |
+| E18 | Wrong current password when changing password | "Current password is incorrect" and nothing changes | Retry |
+| E19 | New password same as the current one | "Choose a password different from your current one" | Choose another |
 
 No error ever loses data the user has saved, except account deletion, which the user confirms explicitly.
 

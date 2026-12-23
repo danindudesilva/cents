@@ -46,4 +46,22 @@ class AccountRepository {
             new Credentials(rs.getObject("id", UUID.class), rs.getString("password_hash")))
         .optional();
   }
+
+  Optional<String> findEmail(UUID id) {
+    return jdbc.sql("SELECT email FROM account WHERE id = ?")
+        .param(id)
+        .query(String.class)
+        .optional();
+  }
+
+  String findPasswordHash(UUID id) {
+    return jdbc.sql("SELECT password_hash FROM account WHERE id = ?")
+        .param(id)
+        .query(String.class)
+        .single();
+  }
+
+  void updatePasswordHash(UUID id, String passwordHash) {
+    jdbc.sql("UPDATE account SET password_hash = ? WHERE id = ?").params(passwordHash, id).update();
+  }
 }

@@ -101,6 +101,14 @@ class SessionRepository {
         .update();
   }
 
+  void revokeOthers(UUID accountId, UUID keepSessionId, Instant now) {
+    jdbc.sql(
+            "UPDATE session SET revoked_at = ?"
+                + " WHERE account_id = ? AND id <> ? AND revoked_at IS NULL")
+        .params(utc(now), accountId, keepSessionId)
+        .update();
+  }
+
   boolean isActive(UUID id, Instant now) {
     return jdbc.sql(
             "SELECT EXISTS (SELECT 1 FROM session"
