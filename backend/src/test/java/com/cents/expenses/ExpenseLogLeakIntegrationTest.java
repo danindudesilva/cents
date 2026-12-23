@@ -31,15 +31,15 @@ class ExpenseLogLeakIntegrationTest extends IntegrationTest {
                     """
                     INSERT INTO expense (id, account_id, category_code, amount_minor, currency,
                                          expense_date, note, version, server_seq)
-                    VALUES (?, ?, 'OTHER', -7654300, 'LKR', '2026-01-01', ?, 1, 1)
+                    VALUES (?, ?, 'OTHER', ?, 'LKR', '2026-01-01', ?, 1, 1)
                     """)
-                .params(UUID.randomUUID(), UUID.randomUUID(), "zebra-note")
+                .params(UUID.randomUUID(), UUID.randomUUID(), -7_654_300L, "zebra-note")
                 .update());
 
     log.error("Unexpected error", error);
 
     assertThat(output)
         .contains("expense_amount_minor_check") // Proves the constraint error was captured.
-        .doesNotContain("zebra-note");
+        .doesNotContain("zebra-note", "7654300");
   }
 }

@@ -34,7 +34,8 @@ final class ExpenseValidator {
     if (input.date() == null || input.date().isAfter(today.plusDays(FUTURE_TOLERANCE_DAYS))) {
       return rejected(Rejection.INVALID_DATE);
     }
-    String note = input.note() == null ? "" : input.note().strip();
+    // Postgres can't store NUL in text; the insert would fail and abort the caller's transaction.
+    String note = input.note() == null ? "" : input.note().replace("\0", "").strip();
     if (note.length() > MAX_NOTE_LENGTH) {
       return rejected(Rejection.NOTE_TOO_LONG);
     }

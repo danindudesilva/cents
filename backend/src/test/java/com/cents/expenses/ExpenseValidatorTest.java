@@ -103,6 +103,11 @@ class ExpenseValidatorTest {
     assertThat(validateNote(note).details().note()).isEmpty();
   }
 
+  @Test
+  void dropsNulCharactersFromTheNote() {
+    assertThat(validateNote("lun\0ch \0").details().note()).isEqualTo("lunch");
+  }
+
   @Test // AC-EXP-05
   void theNoteLimitAppliesAfterTrimming() {
     assertThat(validateNote("  " + "x".repeat(200) + "  ").details().note()).hasSize(200);
