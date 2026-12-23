@@ -31,6 +31,12 @@ own clock (§5). Budgets apply from the first day of the current month and never
   server rejects a month after tomorrow's in Colombo, or before the category's latest row (AC-BUD-02). The version
   counts per account and category across rows, and 0 means never set. Restarting it each month would let a stale
   edit pass (AC-BUD-07).
+- **Budget conflicts** (same amendment): when two phones both set a category's first budget, the second conflicts.
+  §5's "creates never conflict" holds for expenses, which have their own IDs; here it would be last-write-wins.
+  Clearing a cleared budget counts as done whatever the version, like deleting a deleted expense, unless the
+  clear is for a month before the server's.
+- **Budget queue** (same amendment): the phone's queue (ADR-002) never merges budget changes with different
+  `effectiveMonth`s, or the earlier month would lose its value (AC-BUD-02).
 
 ## Consequences
 - The ×100 mistake is the main risk. It is limited by unit-named fields and the shared test table.
@@ -39,6 +45,8 @@ own clock (§5). Budgets apply from the first day of the current month and never
   a saved expense rejected (E16).
 - Midnight in Colombo is 18:30 UTC. Server jobs and logs stay in UTC, and only date logic uses Colombo.
 - A budget made on a phone whose clock is over a day fast can be rejected near a month's end (E16).
+  One with a slow clock can change a past month, back to the category's latest row. Accepting late syncs means the
+  server can't tell the two apart.
 
 ## Alternatives rejected
 - **Whole-rupee INT without currency:** simplest, but closes the currency seam and invites int32 overflow.

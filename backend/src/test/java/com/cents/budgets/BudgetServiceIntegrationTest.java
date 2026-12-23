@@ -25,6 +25,7 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -141,6 +142,17 @@ class BudgetServiceIntegrationTest extends IntegrationTest {
     assertThat(rows()).isEmpty();
   }
 
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = "USD")
+  void aMissingOrForeignCurrencyIsRejected(String currency) {
+    BudgetInput input = new BudgetInput("FOOD_GROCERIES", JAN, 5_000_000, currency);
+
+    assertThat(budgets.set(accountId, 0, input))
+        .isEqualTo(BudgetOutcome.rejected(Rejection.INVALID_AMOUNT));
+    assertThat(rows()).isEmpty();
+  }
+
   @Test
   void anUnknownCategoryIsRejected() {
     BudgetOutcome rejected = BudgetOutcome.rejected(Rejection.INVALID_CATEGORY);
@@ -219,7 +231,17 @@ class BudgetServiceIntegrationTest extends IntegrationTest {
     assertThat(rows()).isEqualTo(before);
   }
 
-  /** The phone merges an unsent set and clear into one clear (ADR-002). */
+  /** Not done: the budget is still in force in the months before the server's clear. */
+  @Test // AC-BUD-03, AC-BUD-07
+  void clearingAMonthBeforeTheClearedOneConflicts() {
+    setFood(0, JAN, 5_000_000);
+    clock.set(MID_FEB);
+    Budget cleared = clearFood(1, FEB).budget();
+
+    assertThat(clearFood(1, JAN)).isEqualTo(BudgetOutcome.conflict(cleared));
+    assertFood(JAN, 5_000_000);
+  }
+
   @Test // AC-BUD-03
   void clearingABudgetThatWasNeverSetIsApplied() {
     assertThat(clearFood(0, JAN).status()).isEqualTo(Status.APPLIED);

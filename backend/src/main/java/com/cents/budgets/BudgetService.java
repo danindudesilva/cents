@@ -41,7 +41,10 @@ public class BudgetService {
         principalAccountId, baseVersion, input.categoryCode(), input.effectiveMonth(), input);
   }
 
-  /** Clearing a cleared budget counts as done, whatever the version. */
+  /**
+   * Clearing a cleared budget counts as done, whatever the version, unless the clear is for a month
+   * before the server's: the budget is still in force there.
+   */
   @Transactional
   public BudgetOutcome clear(
       UUID principalAccountId, long baseVersion, String categoryCode, YearMonth effectiveMonth) {
@@ -63,7 +66,11 @@ public class BudgetService {
     // Before the read: it locks out the account's other changes, so the version read is current.
     long seq = serverSeq.next(accountId);
     Budget latest = budgets.findLatest(accountId, category).orElse(null);
-    if (toSet == null && latest != null && latest.amount() == null) {
+    if (toSet == null
+        && latest != null
+        && latest.amount() == null
+        && month != null
+        && !month.isBefore(latest.effectiveMonth())) {
       return BudgetOutcome.applied(latest);
     }
     long currentVersion = latest == null ? 0 : latest.version();
