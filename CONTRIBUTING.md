@@ -3,7 +3,8 @@
 ## Git flow
 
 - `develop` is the default branch, and all work merges into it. `main` holds released versions only.
-- Each issue gets one branch from an up-to-date `develop`, named `feature/<issue>-<slug>`.
+- Each issue gets one branch from an up-to-date `develop`, named `feature/<issue>-<slug>`, or
+  `chore/<issue>-<slug>` for tooling and docs.
 - Commit subjects use a type prefix: `feat:`, `fix:`, `test:`, `docs:`, `refactor:` or `chore:`.
 - Never commit to `develop` or `main` directly.
 
@@ -30,7 +31,8 @@ In Claude Code, `/start-task <issue>` sets up the branch and plan, and `/open-pr
 Versions are `X.Y.Z`. Breaking API changes also need a new `/v2` path (ADR-005).
 
 1. Check that `develop` is green and the milestone `vX.Y.Z` has no open issues.
-2. Set the version in the backend and mobile builds through a normal PR into `develop`.
+2. Set the version in the backend and mobile builds through a PR into `develop` from `chore/release-X.Y.Z`.
+   It needs no issue.
 3. Open the release PR, with release notes listing the merged PRs since the last tag:
    `gh pr create --base main --head develop --title "release: vX.Y.Z"`
 4. Merge it with a **merge commit**. A squash would make `main` and `develop` diverge.
