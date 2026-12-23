@@ -290,6 +290,21 @@ class ExpenseServiceIntegrationTest extends IntegrationTest {
     assertThat(row(id)).isEqualTo(before);
   }
 
+  /** The user learns what happened to the expense, not that the edit was invalid. */
+  @Test // AC-EXP-10, AC-EXP-11
+  void anInvalidUpdateStillReportsAConflictOrDeletion() {
+    ExpenseInput invalid = new ExpenseInput(100, "LKR", "TRANSPORT", TODAY.plusDays(2), "");
+    UUID changed = createLunch();
+    Expense serverCopy = expenses.update(accountId, changed, 1, BUS).expense();
+    UUID deleted = createLunch();
+    Expense tombstone = expenses.delete(accountId, deleted, 1).expense();
+
+    assertThat(expenses.update(accountId, changed, 1, invalid))
+        .isEqualTo(ExpenseOutcome.conflict(serverCopy));
+    assertThat(expenses.update(accountId, deleted, 1, invalid))
+        .isEqualTo(ExpenseOutcome.deleted(tombstone));
+  }
+
   @Test // AC-EXP-12
   void deletingADeletedExpenseCountsAsDone() {
     UUID id = createLunch();
