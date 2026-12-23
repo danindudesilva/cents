@@ -11,6 +11,10 @@ public record ExpenseOutcome(Status status, Expense expense, Rejection rejection
 
   public enum Status {
     APPLIED,
+    /** The change was based on an old version (AC-EXP-10). */
+    CONFLICT,
+    /** An update of an expense that is already deleted (AC-EXP-11). */
+    DELETED,
     REJECTED
   }
 
@@ -19,11 +23,21 @@ public record ExpenseOutcome(Status status, Expense expense, Rejection rejection
     INVALID_CATEGORY,
     INVALID_DATE,
     NOTE_TOO_LONG,
-    ID_TAKEN
+    ID_TAKEN,
+    /** Unknown, or not the principal's: the two are not told apart. */
+    NOT_FOUND
   }
 
   static ExpenseOutcome applied(Expense expense) {
     return new ExpenseOutcome(Status.APPLIED, expense, null);
+  }
+
+  static ExpenseOutcome conflict(Expense serverCopy) {
+    return new ExpenseOutcome(Status.CONFLICT, serverCopy, null);
+  }
+
+  static ExpenseOutcome deleted(Expense tombstone) {
+    return new ExpenseOutcome(Status.DELETED, tombstone, null);
   }
 
   static ExpenseOutcome rejected(Rejection rejection) {

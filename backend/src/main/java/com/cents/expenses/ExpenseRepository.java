@@ -1,5 +1,10 @@
 package com.cents.expenses;
 
+import com.cents.shared.CategoryCode;
+import com.cents.shared.Money;
+import java.time.LocalDate;
+import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -37,5 +42,52 @@ class ExpenseRepository {
                 expense.serverSeq())
             .update()
         == 1;
+  }
+
+  /** Includes tombstones. */
+  Optional<Expense> find(UUID id) {
+    return jdbc.sql(
+            """
+            SELECT id, account_id, category_code, amount_minor, currency, expense_date, note,
+                   version, deleted, server_seq
+            FROM expense WHERE id = ?
+            """)
+        .param(id)
+        .query((rs, row) ->
+            new Expense(
+                rs.getObject("id", UUID.class),
+                rs.getObject("account_id", UUID.class),
+                new ExpenseDetails(
+                    new Money(rs.getLong("amount_minor"), rs.getString("currency")),
+                    CategoryCode.fromCode(rs.getString("category_code")),
+                    rs.getObject("expense_date", LocalDate.class),
+                    rs.getString("note")),
+                rs.getLong("version"),
+                rs.getBoolean("deleted"),
+                rs.getLong("server_seq")))
+        .optional();
+  }
+
+  /** The caller has checked the version while holding the account's {@code ServerSeq} lock. */
+  void update(Expense expense) {
+    ExpenseDetails details = expense.details();
+    jdbc.sql(
+            """
+            UPDATE expense
+            SET category_code = ?, amount_minor = ?, currency = ?, expense_date = ?, note = ?,
+                version = ?, deleted = ?, server_seq = ?
+            WHERE id = ?
+            """)
+        .params(
+            details.category().code(),
+            details.amount().amountMinor(),
+            details.amount().currency(),
+            details.date(),
+            details.note(),
+            expense.version(),
+            expense.deleted(),
+            expense.serverSeq(),
+            expense.id())
+        .update();
   }
 }
