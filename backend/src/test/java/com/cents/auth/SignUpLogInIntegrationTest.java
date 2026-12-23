@@ -5,6 +5,7 @@ import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -97,7 +98,7 @@ class SignUpLogInIntegrationTest extends IntegrationTest {
 
   private void failLogIns(String email, int times) throws Exception {
     for (int i = 0; i < times; i++) {
-      logIn(email, WRONG).andExpect(status().isUnauthorized());
+      logIn(email, WRONG).andExpect(status().isBadRequest());
     }
   }
 
@@ -217,14 +218,15 @@ class SignUpLogInIntegrationTest extends IntegrationTest {
 
     String wrongPassword =
         logIn(email, WRONG)
-            .andExpect(status().isUnauthorized())
+            .andExpect(status().isBadRequest())
+            .andExpect(header().doesNotExist("WWW-Authenticate"))
             .andExpect(jsonPath("$.detail").value(INCORRECT))
             .andReturn()
             .getResponse()
             .getContentAsString();
     String unknownEmail =
         logIn("nobody-" + email, PASSWORD)
-            .andExpect(status().isUnauthorized())
+            .andExpect(status().isBadRequest())
             .andReturn()
             .getResponse()
             .getContentAsString();

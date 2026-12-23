@@ -114,7 +114,7 @@ class AuthController {
     AccountService.LogInOutcome outcome = accounts.logIn(request.email(), request.password());
     return switch (outcome.status()) {
       case SIGNED_IN -> tokens(outcome.session());
-      case WRONG_CREDENTIALS -> throw problem(HttpStatus.UNAUTHORIZED, WRONG_CREDENTIALS);
+      case WRONG_CREDENTIALS -> throw problem(HttpStatus.BAD_REQUEST, WRONG_CREDENTIALS);
       case LOCKED_OUT -> throw problem(HttpStatus.TOO_MANY_REQUESTS, LOCKED_OUT);
     };
   }

@@ -211,7 +211,7 @@ class ChangePasswordIntegrationTest extends IntegrationTest {
     changePassword(phone, PASSWORD, NEW_PASSWORD).andExpect(status().isNoContent());
 
     logInAs(NEW_PASSWORD).andExpect(status().isOk());
-    logInAs(PASSWORD).andExpect(status().isUnauthorized());
+    logInAs(PASSWORD).andExpect(status().isBadRequest());
   }
 
   @Test
@@ -421,7 +421,7 @@ class ChangePasswordIntegrationTest extends IntegrationTest {
   void failedLogInsAndWrongCurrentPasswordsShareOneCount() throws Exception {
     JsonNode phone = signUp(email);
     for (int i = 0; i < 3; i++) {
-      logInAs(WRONG).andExpect(status().isUnauthorized());
+      logInAs(WRONG).andExpect(status().isBadRequest());
     }
     failChangePassword(phone, 2);
 
@@ -447,7 +447,7 @@ class ChangePasswordIntegrationTest extends IntegrationTest {
 
     changePassword(phone, PASSWORD, NEW_PASSWORD).andExpect(status().isNoContent());
     for (int i = 0; i < 4; i++) {
-      logInAs(WRONG).andExpect(status().isUnauthorized());
+      logInAs(WRONG).andExpect(status().isBadRequest());
     }
 
     logInAs(NEW_PASSWORD).andExpect(status().isOk());
