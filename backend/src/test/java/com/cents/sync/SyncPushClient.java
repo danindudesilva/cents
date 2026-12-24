@@ -1,5 +1,6 @@
 package com.cents.sync;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -13,7 +14,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
-/** A signed-in phone that pushes changes over HTTP. */
+/** A signed-in phone that pushes and pulls changes over HTTP. */
 record SyncPushClient(MockMvc mvc, ObjectMapper mapper, String accessToken) {
 
   static SyncPushClient signUp(MockMvc mvc, ObjectMapper mapper, String email) throws Exception {
@@ -50,6 +51,26 @@ record SyncPushClient(MockMvc mvc, ObjectMapper mapper, String accessToken) {
             .getResponse()
             .getContentAsString();
     return mapper.readTree(body).get("outcomes");
+  }
+
+  /** Without a cursor when it is null, as on a phone that has never pulled. */
+  ResultActions requestPull(Object cursor) throws Exception {
+    var request =
+        get("/v1/sync/pull")
+            .header("X-Cents-Client-Version", "1.0.0")
+            .header("Authorization", "Bearer " + accessToken);
+    return mvc.perform(cursor == null ? request : request.param("cursor", cursor.toString()));
+  }
+
+  /** Returns a page that must get a 200. */
+  JsonNode pull(Object cursor) throws Exception {
+    String body =
+        requestPull(cursor)
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    return mapper.readTree(body);
   }
 
   static Map<String, Object> change(

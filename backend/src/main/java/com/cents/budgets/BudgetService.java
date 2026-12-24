@@ -6,6 +6,7 @@ import com.cents.shared.ColomboDates;
 import com.cents.shared.Money;
 import com.cents.shared.ServerSeq;
 import java.time.YearMonth;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -103,6 +104,12 @@ public class BudgetService {
   @Transactional(readOnly = true)
   public Optional<Budget> findLatest(UUID principalAccountId, String categoryCode) {
     return category(categoryCode).flatMap(c -> budgets.findLatest(principalAccountId, c));
+  }
+
+  /** The principal's oldest changes after {@code seq}, in order, including cleared budgets. */
+  @Transactional(readOnly = true)
+  public List<Budget> findChangedAfter(UUID principalAccountId, long seq, int limit) {
+    return budgets.findChangedAfter(principalAccountId, seq, limit);
   }
 
   private static Optional<CategoryCode> category(String code) {

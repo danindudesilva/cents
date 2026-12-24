@@ -49,4 +49,11 @@ class AppliedChangeRepository {
             now.atOffset(ZoneOffset.UTC))
         .update();
   }
+
+  /** Returns the number of rows deleted, across all accounts. */
+  int deleteOlderThan(Instant cutoff) {
+    return jdbc.sql("DELETE FROM applied_change WHERE created_at < ?")
+        .param(cutoff.atOffset(ZoneOffset.UTC))
+        .update();
+  }
 }

@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDate;
 import java.time.YearMonth;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -42,6 +43,18 @@ class BudgetRepository {
         .params(accountId, category.code(), month.atDay(1))
         .query(BudgetRepository::map)
         .optional();
+  }
+
+  /** The account's oldest changes after {@code seq}, in order. Includes cleared budgets. */
+  List<Budget> findChangedAfter(UUID accountId, long seq, int limit) {
+    return jdbc.sql(
+            """
+            SELECT * FROM budget WHERE account_id = ? AND server_seq > ?
+            ORDER BY server_seq LIMIT ?
+            """)
+        .params(accountId, seq, limit)
+        .query(BudgetRepository::map)
+        .list();
   }
 
   /** The caller has checked the version while holding the account's {@code ServerSeq} lock. */

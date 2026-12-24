@@ -1,6 +1,6 @@
 # ADR-002: Offline sync
 
-Status: Accepted · 2026-12-20 · Amended 2026-12-23 (push outcomes and repeats, #33)
+Status: Accepted · 2026-12-20 · Amended 2026-12-23 (push outcomes and repeats, #33) · Amended 2026-12-24 (pull pages, #34)
 
 ## Context
 Expenses and budgets are created, edited and deleted offline, then synced (AC-EXP-06). Retries must never
@@ -37,6 +37,11 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
   so a 400 means an app bug.
 - **Pull:** `GET /v1/sync/pull?cursor=` returns rows changed after a per-account monotonic `server_seq`,
   including **tombstones** for deletes. Tombstones tell "deleted elsewhere" (E7, AC-EXP-12) apart from unknown.
+- **Pull pages** (amendment, 2026-12-24, #34): the response is `{expenses, budgets, cursor, hasMore}`, with at most
+  500 rows of both types together, in `server_seq` order. The phone saves a page and its `cursor` in one transaction,
+  and pulls again while `hasMore` is true. Without a cursor, pull starts from the beginning. A malformed or
+  negative cursor is a 400. A cleared budget is a row with a null amount, so it needs no other tombstone. The server
+  reads both types from one snapshot, or a push between the two reads could move the cursor past an unseen row.
 
 ## Consequences
 - Every outcome maps one-to-one to a user message: conflict → E6/E8, deleted → E7 or silent, rejected → E16.
