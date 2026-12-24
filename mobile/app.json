@@ -1,0 +1,10 @@
+{
+  "expo": {
+    "name": "Cents",
+    "slug": "cents",
+    "version": "0.1.0",
+    "platforms": ["android"],
+    "orientation": "portrait",
+    "userInterfaceStyle": "light"
+  }
+}

@@ -1,11 +1,14 @@
 # Mobile
 Expo / React Native (TypeScript), Android only. Domain rules: root CLAUDE.md.
 
-> Planned commands: they do not run until T13 (#36) creates the project. T13 must confirm or correct them.
+- Expo SDK upgrades must keep Android minSdk 24 (ADR-001). `appConfig.test.ts` checks it.
+- Add Expo and React Native packages with `npx expo install <package>`, which picks the version for our SDK.
+- Needs Node 22.13+, 24.3+ or 26+. CI uses 24.
 
 ## Commands (run from `mobile/`)
 - Install: `npm ci`
 - Run: `npx expo start`
 - Build check: `npx expo export --platform android` (release builds come in T32)
 - Tests: `npx jest`
-- Lint: `npx tsc --noEmit` and `npx prettier --check .`; fix formatting with `npx prettier --write .`
+- Lint: `npx tsc --noEmit`, `npx eslint .` and `npx prettier --check .`; fix formatting with
+  `npx prettier --write .`
