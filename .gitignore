@@ -13,3 +13,7 @@ node_modules/
 .expo/
 
 .DS_Store
+
+# Expo
+mobile/dist/
+expo-env.d.ts

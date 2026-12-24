@@ -3,7 +3,7 @@
 An offline-first Android expense tracker for Sri Lankan rupees, with a small sync API. In development.
 
 - `backend/`: Spring Boot (Java 21) and Postgres (added in T02)
-- `mobile/`: Expo / React Native app (added in T13)
+- `mobile/`: Expo / React Native app
 - `docs/`: [specification](docs/spec/SPEC.md), [decisions](docs/adr/) and [build journal](docs/journal.md)
 
 ## Local setup
