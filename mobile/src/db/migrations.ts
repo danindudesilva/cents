@@ -38,7 +38,7 @@ export const MIGRATIONS: readonly string[] = [
     entity_type  TEXT    NOT NULL,
     op           TEXT    NOT NULL,
     record_id    TEXT    NOT NULL, -- The expense's ID, or the budget's category code.
-    base_version INTEGER,          -- NULL for a create.
+    base_version INTEGER,          -- NULL for a create, or until the change in flight before it is done.
     payload      TEXT,             -- JSON. NULL for an expense delete.
     in_flight    INTEGER NOT NULL DEFAULT 0 CHECK (in_flight IN (0, 1)) -- Sent, so it must not change.
   ) STRICT;

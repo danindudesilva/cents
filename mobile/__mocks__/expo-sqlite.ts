@@ -14,6 +14,8 @@ class SQLiteDatabase {
 
   constructor(readonly databasePath: string) {
     this.db = new DatabaseSync(databasePath);
+    // The default is FULL, which would hide it if the app stopped setting that itself.
+    this.db.exec('PRAGMA synchronous = NORMAL');
   }
 
   execSync(source: string): void {

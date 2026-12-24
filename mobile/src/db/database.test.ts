@@ -1,4 +1,4 @@
-import { copyFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { defaultDatabaseDirectory, openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
@@ -100,8 +100,11 @@ test('a kill keeps every committed change and drops an unfinished one', () => {
   const killedAccountId = '0b6f1c1e-6f0e-4c39-9a52-3f1f6f1f0a04';
   const db = open(accountId);
   addExpense(db, 'committed');
-  db.execSync('BEGIN');
+  // With almost no cache, SQLite writes the unfinished change to the file before the commit.
+  db.execSync('PRAGMA cache_size = 1; BEGIN');
   addExpense(db, 'unfinished');
+  db.runSync('UPDATE expense SET note = ?', 'unfinished note '.repeat(10_000));
+  expect(readFileSync(`${db.databasePath}-wal`).includes('unfinished note')).toBe(true);
 
   // The files as a kill would leave them: the database was never closed.
   for (const suffix of ['', '-wal']) {
@@ -111,7 +114,9 @@ test('a kill keeps every committed change and drops an unfinished one', () => {
     );
   }
 
-  expect(expenseIds(open(killedAccountId))).toEqual(['committed']);
+  expect(open(killedAccountId).getAllSync('SELECT id, note FROM expense')).toEqual([
+    { id: 'committed', note: 'Bus' },
+  ]);
 });
 
 test('closes the database if it cannot be opened fully', () => {
