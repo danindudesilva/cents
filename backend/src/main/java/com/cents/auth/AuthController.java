@@ -22,7 +22,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Sign up, log in, refresh, logout and change password. None takes an Idempotency-Key (ADR-003): a
  * refresh token is single-use by design, logout is safe to repeat (a second call gets 401, which
  * the app treats as signed out), a repeated sign up gets 409 and creates nothing, so the app logs
- * in instead. Change password will take one once the idempotency store exists (#33).
+ * in instead. Change password will take one in #65.
  */
 @RestController
 @RequestMapping("/v1/auth")
@@ -135,7 +135,7 @@ class AuthController {
 
   /**
    * A wrong current password is 403, not 401: the token is valid, and 401 tells the app its session
-   * is gone (ADR-003). No Idempotency-Key yet: it comes with the idempotency store (#33).
+   * is gone (ADR-003). No Idempotency-Key yet: it comes in #65.
    */
   @PostMapping("/password")
   @ResponseStatus(HttpStatus.NO_CONTENT)

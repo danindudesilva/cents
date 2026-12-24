@@ -93,6 +93,12 @@ public class ExpenseService {
     return save(current, withoutNote, true, seq);
   }
 
+  /** The server copy, which may be a tombstone; empty if unknown or not the principal's. */
+  @Transactional(readOnly = true)
+  public Optional<Expense> find(UUID principalAccountId, UUID id) {
+    return findOwned(principalAccountId, id);
+  }
+
   private Optional<Expense> findOwned(UUID principalAccountId, UUID id) {
     return expenses.find(id).filter(e -> access.mayAct(principalAccountId, e.accountId()));
   }

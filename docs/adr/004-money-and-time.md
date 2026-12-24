@@ -1,6 +1,7 @@
 # ADR-004: Money and time
 
-Status: Accepted · 2026-12-20 · Amended 2026-12-23 (one day of tolerance on future dates, #31; phone's month for budgets, #32)
+Status: Accepted · 2026-12-20 · Amended 2026-12-23 (one day of tolerance on future dates, #31; phone's month for budgets, #32;
+earliest date, #33)
 
 ## Context
 Amounts are whole LKR from 1 to 10,000,000, with "no cents and no fractional arithmetic anywhere" (§5). Totals
@@ -23,6 +24,8 @@ own clock (§5). Budgets apply from the first day of the current month and never
   and rejects later ones. The app still blocks anything after its own today (AC-EXP-03). A phone with a fast
   clock can save an expense that is "today" locally but "tomorrow" for the server; rejecting it would lose saved
   data, which §6 forbids.
+- **Earliest date** (amendment, 2026-12-23, #33): the server rejects dates before 4713 BC, which Postgres can't store.
+  Without the check, the insert would fail and stop the rest of a sync batch.
 - **Budgets:** rows `(account, category_code, effective_month DATE, amount_minor NULL)`. NULL means cleared.
   A month's budget is the latest row with `effective_month ≤ M`. Setting a budget upserts the row for the
   current month. `currency` is NULL when the amount is.

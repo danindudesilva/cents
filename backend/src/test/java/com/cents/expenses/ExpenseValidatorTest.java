@@ -85,6 +85,18 @@ class ExpenseValidatorTest {
     assertThat(result.rejection()).isEqualTo(accepted ? null : Rejection.INVALID_DATE);
   }
 
+  /** Postgres can't store a date much before 4713 BC, which is ISO year -4712. */
+  @Test
+  void rejectsADateTooEarlyToStore() {
+    LocalDate earliest = LocalDate.of(-4712, 1, 1);
+
+    assertThat(validate(100, "LKR", "TRANSPORT", earliest, "").rejection()).isNull();
+    assertThat(validate(100, "LKR", "TRANSPORT", earliest.minusDays(1), "").rejection())
+        .isEqualTo(Rejection.INVALID_DATE);
+    assertThat(validate(100, "LKR", "TRANSPORT", LocalDate.MIN, "").rejection())
+        .isEqualTo(Rejection.INVALID_DATE);
+  }
+
   @Test
   void rejectsAMissingDate() {
     assertThat(validate(100, "LKR", "TRANSPORT", null, "").rejection())

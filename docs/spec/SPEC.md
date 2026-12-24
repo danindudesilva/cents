@@ -198,7 +198,8 @@ stays fully usable offline. After the same account signs in, queued changes sync
 - An expense's date is a calendar date with no time of day. It belongs to the calendar month of that date.
 - An expense's date must be on or before today in Asia/Colombo. The app checks this against the phone's clock.
   The server checks against its own clock and allows one extra day, so a phone whose clock is slightly fast
-  loses nothing. It rejects any later date. There is no earliest date.
+  loses nothing. It rejects any later date. There is no earliest date,
+  except that the server rejects dates before 4713 BC, which it can't store.
 
 **Budgets**
 - A category has at most one budget amount in force at a time.

@@ -1,6 +1,6 @@
 # ADR-002: Offline sync
 
-Status: Accepted · 2026-12-20
+Status: Accepted · 2026-12-20 · Amended 2026-12-23 (push outcomes and repeats, #33)
 
 ## Context
 Expenses and budgets are created, edited and deleted offline, then synced (AC-EXP-06). Retries must never
@@ -24,6 +24,17 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
   batch a conflict is a per-item outcome in a 200 response. HTTP 409 stays for single-record endpoints.
 - **Server:** one transaction applies the change, bumps `version` and stores `applied_change(account_id,
   change_id, outcome)` (kept 90 days). A repeated key returns that outcome, and with a different payload is rejected.
+- **Repeats** (amendment, 2026-12-23, #33): a repeat of an applied change returns `duplicate`, and the phone treats it
+  as applied. A repeat of any other outcome returns that outcome again, so a lost response never hides a conflict.
+  `applied` and `duplicate` carry the `version` that change produced, not the current one. With the current one, a
+  follow-up edit could overwrite another phone's change that this phone has never seen.
+- **Stored result** (same amendment): `applied_change` also holds the rejection reason, that version and a SHA-256
+  hash of the change, never the payload. The other outcomes return the record's server copy, read at response
+  time, so on a repeat it can be newer than the outcome. A stored copy would keep the note of an expense deleted later.
+- **Invalid pushes** (same amendment): a malformed record ID or payload, or an unknown type or op, gets `rejected` for
+  that change only. A change without its ID, type, op or record ID, a malformed change ID or base version, two
+  changes for one record, or more than 100 changes is a 400, and nothing is applied. The app sets these itself,
+  so a 400 means an app bug.
 - **Pull:** `GET /v1/sync/pull?cursor=` returns rows changed after a per-account monotonic `server_seq`,
   including **tombstones** for deletes. Tombstones tell "deleted elsewhere" (E7, AC-EXP-12) apart from unknown.
 

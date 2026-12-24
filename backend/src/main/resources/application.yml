@@ -1,6 +1,10 @@
 spring:
   application:
     name: cents
+  jackson:
+    deserialization:
+      # By default 100.7 is truncated to 100, which would accept a decimal amount (AC-EXP-02).
+      accept-float-as-int: false
   config:
     # Local runs reuse the docker-compose settings. Hosted environments set SPRING_DATASOURCE_* instead.
     import: "optional:file:../.env[.properties]"
