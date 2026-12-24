@@ -4,6 +4,7 @@ import com.cents.expenses.ExpenseOutcome.Rejection;
 import com.cents.shared.AccessPolicy;
 import com.cents.shared.ColomboDates;
 import com.cents.shared.ServerSeq;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Service;
@@ -97,6 +98,12 @@ public class ExpenseService {
   @Transactional(readOnly = true)
   public Optional<Expense> find(UUID principalAccountId, UUID id) {
     return findOwned(principalAccountId, id);
+  }
+
+  /** The principal's oldest changes after {@code seq}, in order, including tombstones. */
+  @Transactional(readOnly = true)
+  public List<Expense> findChangedAfter(UUID principalAccountId, long seq, int limit) {
+    return expenses.findChangedAfter(principalAccountId, seq, limit);
   }
 
   private Optional<Expense> findOwned(UUID principalAccountId, UUID id) {

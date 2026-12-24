@@ -136,7 +136,10 @@ final class SyncPush {
     }
   }
 
-  /** The category's latest change. The amount and currency are null when it is cleared. */
+  /**
+   * The category's latest change, or in a pull its row for one month. The amount and currency are
+   * null when it is cleared.
+   */
   record BudgetCopy(
       String categoryCode,
       YearMonth effectiveMonth,
