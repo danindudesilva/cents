@@ -5,6 +5,7 @@ on:
     branches: [develop]
     paths:
       - "mobile/**"
+      - "fixtures/**"
       - ".github/workflows/mobile.yml"
 
 permissions:

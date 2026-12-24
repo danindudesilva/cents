@@ -1,0 +1,56 @@
+import type { CategoryCode } from './categories';
+import type { CalendarDate } from './dates';
+import { type Money, parseAmount } from './money';
+
+/** What the user entered on the Add / Edit expense screen. */
+export type ExpenseForm = {
+  amountText: string;
+  category: CategoryCode | null;
+  date: CalendarDate;
+  note: string;
+};
+
+export type ExpenseDetails = {
+  amount: Money;
+  category: CategoryCode;
+  date: CalendarDate;
+  note: string;
+};
+
+export type ExpenseErrors = { amount?: string; category?: string; date?: string };
+
+/** Use as the note input's `maxLength`, so typing stops there (AC-EXP-05). */
+export const MAX_NOTE_LENGTH = 200;
+
+export function noteCounter(note: string): string {
+  return `${note.length}/${MAX_NOTE_LENGTH}`;
+}
+
+/** Checks a form before saving (E1 to E3). `today` is today in Colombo, from dates.ts. */
+export function validateExpense(
+  form: ExpenseForm,
+  today: CalendarDate,
+): { expense: ExpenseDetails } | { errors: ExpenseErrors } {
+  const { category, date } = form;
+  const amount = parseAmount(form.amountText);
+  const errors: ExpenseErrors = {};
+  if (!amount) {
+    errors.amount = 'Enter a whole amount between Rs 1 and Rs 10,000,000';
+  }
+  if (!category) {
+    errors.category = 'Choose a category';
+  }
+  if (date > today) {
+    errors.date = "Date can't be in the future";
+  }
+  if (!amount || !category || errors.date) {
+    return { errors };
+  }
+
+  const note = form.note.trim();
+  if (note.length > MAX_NOTE_LENGTH) {
+    // The input prevents this. The server would reject the expense after it was saved here.
+    throw new RangeError(`Note is longer than ${MAX_NOTE_LENGTH} characters`);
+  }
+  return { expense: { amount, category, date, note } };
+}
