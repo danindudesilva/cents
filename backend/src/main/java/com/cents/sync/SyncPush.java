@@ -48,6 +48,8 @@ final class SyncPush {
    * @param baseVersion the version the change was based on; null for a create
    * @param payload parsed per change, so a bad one is rejected without failing the batch
    */
+  // Without nulls, a new optional field doesn't alter the stored hash of an older change.
+  @JsonInclude(JsonInclude.Include.NON_NULL)
   record Change(
       @NotNull UUID changeId,
       @NotBlank String entityType,

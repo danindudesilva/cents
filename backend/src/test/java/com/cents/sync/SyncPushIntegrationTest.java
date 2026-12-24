@@ -155,6 +155,23 @@ class SyncPushIntegrationTest extends IntegrationTest {
     assertThat(names(phone.push(reversed))).containsExactly("duplicate");
   }
 
+  /**
+   * Absent and null hash alike, so a field added later doesn't break a retry of an older change.
+   */
+  @Test
+  void anAbsentFieldMatchesANullOne() throws Exception {
+    Map<String, Object> create = create(id, BUS); // baseVersion is null.
+    phone.push(create);
+    create.remove("baseVersion");
+    assertThat(names(phone.push(create))).containsExactly("duplicate");
+
+    Map<String, Object> hashed =
+        mapper.convertValue(
+            new SyncPush.Change(UUID.randomUUID(), "expense", "create", "x", null, null),
+            Map.class);
+    assertThat(hashed).containsOnlyKeys("changeId", "entityType", "op", "recordId");
+  }
+
   @Test
   void aChangeIsNotSavedWithoutItsKey() throws Exception {
     Map<String, Object> create = create(id, BUS);
@@ -205,9 +222,11 @@ class SyncPushIntegrationTest extends IntegrationTest {
     phone.push(create(id, BUS));
     phone.push(delete(id, 1)); // Another phone.
 
-    JsonNode edit = phone.push(update(id, 1, TRAIN)).get(0);
-    assertThat(edit.get("outcome").asString()).isEqualTo("deleted");
-    assertThat(edit.get("expense").get("deleted").asBoolean()).isTrue();
+    Map<String, Object> edit = update(id, 1, TRAIN);
+    for (JsonNode outcome : List.of(phone.push(edit).get(0), phone.push(edit).get(0))) {
+      assertThat(outcome.get("outcome").asString()).isEqualTo("deleted");
+      assertThat(outcome.get("expense").get("deleted").asBoolean()).isTrue();
+    }
 
     assertThat(names(phone.push(delete(id, 1)))).containsExactly("applied");
   }
@@ -306,6 +325,16 @@ class SyncPushIntegrationTest extends IntegrationTest {
   void aChangeWithoutAnEnvelopeFieldIsABadRequest(String field) throws Exception {
     Map<String, Object> change = create(UUID.randomUUID(), BUS);
     change.remove(field);
+
+    phone.send(List.of(create(id, BUS), change)).andExpect(status().isBadRequest());
+
+    assertThat(expenses(id)).isZero();
+  }
+
+  @Test
+  void aMalformedBaseVersionIsABadRequest() throws Exception {
+    Map<String, Object> change = update(UUID.randomUUID(), 1, BUS);
+    change.put("baseVersion", 1.5);
 
     phone.send(List.of(create(id, BUS), change)).andExpect(status().isBadRequest());
 

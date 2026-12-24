@@ -31,9 +31,10 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
 - **Stored result** (same amendment): `applied_change` also holds the rejection reason, that version and a SHA-256
   hash of the change, never the payload. The other outcomes return the record's server copy, read at response
   time, so on a repeat it can be newer than the outcome. A stored copy would keep the note of an expense deleted later.
-- **Invalid pushes** (same amendment): a malformed field, or an unknown type or op, gets `rejected` for that change
-  only. A change without its ID, type, op or record ID, two changes for one record, or more than 100 changes
-  is a 400, and nothing is applied.
+- **Invalid pushes** (same amendment): a malformed record ID or payload, or an unknown type or op, gets `rejected` for
+  that change only. A change without its ID, type, op or record ID, a malformed change ID or base version, two
+  changes for one record, or more than 100 changes is a 400, and nothing is applied. The app sets these itself,
+  so a 400 means an app bug.
 - **Pull:** `GET /v1/sync/pull?cursor=` returns rows changed after a per-account monotonic `server_seq`,
   including **tombstones** for deletes. Tombstones tell "deleted elsewhere" (E7, AC-EXP-12) apart from unknown.
 
