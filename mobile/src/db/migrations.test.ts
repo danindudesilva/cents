@@ -59,6 +59,20 @@ describe('migrate', () => {
     expect(tables()).toEqual(['one', 'two']);
   });
 
+  test('undoes a migration whose version was not saved', () => {
+    const execSync = db.execSync.bind(db);
+    const spy = jest.spyOn(db, 'execSync').mockImplementation((source) => {
+      if (source.startsWith('PRAGMA user_version')) {
+        throw new Error('stopped');
+      }
+      execSync(source);
+    });
+    expect(() => migrate(db, [first])).toThrow('stopped');
+    spy.mockRestore();
+    expect(version()).toBe(0);
+    expect(tables()).toEqual([]);
+  });
+
   test('refuses a database from a newer app and leaves it alone', () => {
     migrate(db, [first, second]);
     expect(() => migrate(db, [first])).toThrow('newer version of the app');
