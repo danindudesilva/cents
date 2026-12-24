@@ -1,6 +1,8 @@
 package com.cents.sync;
 
+import com.cents.budgets.Budget;
 import com.cents.expenses.Expense;
+import com.cents.shared.Money;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonValue;
 import jakarta.validation.Valid;
@@ -9,6 +11,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -45,6 +48,7 @@ final class SyncPush {
 
   /**
    * @param changeId the idempotency key, generated when the change is made
+   * @param recordId the expense's ID, or the budget's category code
    * @param baseVersion the version the change was based on; null for a create
    * @param payload parsed per change, so a bad one is rejected without failing the batch
    */
@@ -84,9 +88,16 @@ final class SyncPush {
    * @param version the version the change produced, for applied and duplicate
    * @param reason set only when rejected
    * @param expense the server copy, unless applied or duplicate; absent if the account has none
+   * @param budget the same for a budget
    */
   @JsonInclude(JsonInclude.Include.NON_NULL)
-  record Outcome(UUID changeId, Status outcome, Long version, String reason, ExpenseCopy expense) {}
+  record Outcome(
+      UUID changeId,
+      Status outcome,
+      Long version,
+      String reason,
+      ExpenseCopy expense,
+      BudgetCopy budget) {}
 
   record ExpenseCopy(
       UUID id,
@@ -113,6 +124,39 @@ final class SyncPush {
     @Override
     public String toString() {
       return "ExpenseCopy[REDACTED]";
+    }
+  }
+
+  /** The payload of a budget change. A clear has only the month. */
+  record BudgetPayload(YearMonth effectiveMonth, Long amountMinor, String currency) {
+
+    @Override
+    public String toString() {
+      return "BudgetPayload[REDACTED]";
+    }
+  }
+
+  /** The category's latest change. The amount and currency are null when it is cleared. */
+  record BudgetCopy(
+      String categoryCode,
+      YearMonth effectiveMonth,
+      Long amountMinor,
+      String currency,
+      long version) {
+
+    static BudgetCopy of(Budget budget) {
+      Money amount = budget.amount();
+      return new BudgetCopy(
+          budget.category().code(),
+          budget.effectiveMonth(),
+          amount == null ? null : amount.amountMinor(),
+          amount == null ? null : amount.currency(),
+          budget.version());
+    }
+
+    @Override
+    public String toString() {
+      return "BudgetCopy[REDACTED]";
     }
   }
 }

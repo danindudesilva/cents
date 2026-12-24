@@ -1,9 +1,14 @@
 package com.cents.sync;
 
+import com.cents.budgets.BudgetInput;
+import com.cents.budgets.BudgetOutcome;
+import com.cents.budgets.BudgetService;
 import com.cents.expenses.ExpenseInput;
 import com.cents.expenses.ExpenseOutcome;
 import com.cents.expenses.ExpenseService;
 import com.cents.shared.ServerSeq;
+import com.cents.sync.SyncPush.BudgetCopy;
+import com.cents.sync.SyncPush.BudgetPayload;
 import com.cents.sync.SyncPush.Change;
 import com.cents.sync.SyncPush.ExpenseCopy;
 import com.cents.sync.SyncPush.Outcome;
@@ -27,6 +32,7 @@ import tools.jackson.databind.SerializationFeature;
 class SyncPushService {
 
   private static final String EXPENSE = "expense";
+  private static final String BUDGET = "budget";
 
   /** The change can't be understood: an unknown type or op, or a malformed field. */
   private static final String INVALID_CHANGE = "INVALID_CHANGE";
@@ -42,6 +48,7 @@ class SyncPushService {
 
   private final AppliedChangeRepository appliedChanges;
   private final ExpenseService expenses;
+  private final BudgetService budgets;
   private final ServerSeq serverSeq;
   private final TransactionTemplate transactions;
   private final ObjectMapper mapper;
@@ -50,12 +57,14 @@ class SyncPushService {
   SyncPushService(
       AppliedChangeRepository appliedChanges,
       ExpenseService expenses,
+      BudgetService budgets,
       ServerSeq serverSeq,
       TransactionTemplate transactions,
       ObjectMapper mapper,
       Clock clock) {
     this.appliedChanges = appliedChanges;
     this.expenses = expenses;
+    this.budgets = budgets;
     this.serverSeq = serverSeq;
     this.transactions = transactions;
     this.mapper = mapper;
@@ -90,9 +99,13 @@ class SyncPushService {
     }
     // Read now, not stored: a stored copy would keep the note of an expense deleted later.
     boolean done = result.status() == Status.APPLIED || result.status() == Status.DUPLICATE;
-    ExpenseCopy serverCopy = done ? null : serverCopy(accountId, change);
     return new Outcome(
-        change.changeId(), result.status(), result.version(), result.reason(), serverCopy);
+        change.changeId(),
+        result.status(),
+        result.version(),
+        result.reason(),
+        done ? null : expenseCopy(accountId, change),
+        done ? null : budgetCopy(accountId, change));
   }
 
   private static Result repeat(AppliedChange stored, byte[] hash) {
@@ -106,6 +119,7 @@ class SyncPushService {
   private Result apply(UUID accountId, Change change) {
     return switch (change.entityType()) {
       case EXPENSE -> applyExpense(accountId, change);
+      case BUDGET -> applyBudget(accountId, change);
       default -> Result.rejected(INVALID_CHANGE);
     };
   }
@@ -140,7 +154,42 @@ class SyncPushService {
     };
   }
 
-  private ExpenseCopy serverCopy(UUID accountId, Change change) {
+  private Result applyBudget(UUID accountId, Change change) {
+    Optional<BudgetPayload> parsed = payload(change, BudgetPayload.class);
+    if (parsed.isEmpty() || change.baseVersion() == null) {
+      return Result.rejected(INVALID_CHANGE);
+    }
+    BudgetPayload payload = parsed.get();
+    String category = change.recordId();
+    if (change.op().equals("clear")) {
+      return result(
+          budgets.clear(accountId, change.baseVersion(), category, payload.effectiveMonth()));
+    }
+    if (!change.op().equals("set") || payload.amountMinor() == null) {
+      return Result.rejected(INVALID_CHANGE);
+    }
+    BudgetInput input =
+        new BudgetInput(
+            category, payload.effectiveMonth(), payload.amountMinor(), payload.currency());
+    return result(budgets.set(accountId, change.baseVersion(), input));
+  }
+
+  private static Result result(BudgetOutcome outcome) {
+    return switch (outcome.status()) {
+      case APPLIED -> new Result(Status.APPLIED, null, outcome.budget().version());
+      case CONFLICT -> new Result(Status.CONFLICT, null, null);
+      case REJECTED -> Result.rejected(outcome.rejection().name());
+    };
+  }
+
+  private BudgetCopy budgetCopy(UUID accountId, Change change) {
+    if (!change.entityType().equals(BUDGET)) {
+      return null;
+    }
+    return budgets.findLatest(accountId, change.recordId()).map(BudgetCopy::of).orElse(null);
+  }
+
+  private ExpenseCopy expenseCopy(UUID accountId, Change change) {
     if (!change.entityType().equals(EXPENSE)) {
       return null;
     }

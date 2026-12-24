@@ -57,12 +57,11 @@ public class BudgetService {
    */
   private BudgetOutcome change(
       UUID accountId, long baseVersion, String categoryCode, YearMonth month, BudgetInput toSet) {
-    CategoryCode category;
-    try {
-      category = CategoryCode.fromCode(categoryCode);
-    } catch (IllegalArgumentException e) {
+    Optional<CategoryCode> known = category(categoryCode);
+    if (known.isEmpty()) {
       return BudgetOutcome.rejected(Rejection.INVALID_CATEGORY);
     }
+    CategoryCode category = known.get();
     // Before the read: it locks out the account's other changes, so the version read is current.
     long seq = serverSeq.next(accountId);
     Budget latest = budgets.findLatest(accountId, category).orElse(null);
@@ -79,6 +78,7 @@ public class BudgetService {
     }
     YearMonth lastMonth = YearMonth.from(dates.today().plusDays(FUTURE_TOLERANCE_DAYS));
     if (month == null
+        || month.isBefore(YearMonth.from(ColomboDates.EARLIEST_STORABLE))
         || month.isAfter(lastMonth)
         || (latest != null && month.isBefore(latest.effectiveMonth()))) {
       return BudgetOutcome.rejected(Rejection.INVALID_MONTH);
@@ -94,6 +94,23 @@ public class BudgetService {
     Budget changed = new Budget(accountId, category, month, amount, currentVersion + 1, seq);
     budgets.upsert(changed);
     return BudgetOutcome.applied(changed);
+  }
+
+  /**
+   * The category's latest change, which holds its current version. Its amount is null if it is
+   * cleared. Empty if the category is unknown or was never set.
+   */
+  @Transactional(readOnly = true)
+  public Optional<Budget> findLatest(UUID principalAccountId, String categoryCode) {
+    return category(categoryCode).flatMap(c -> budgets.findLatest(principalAccountId, c));
+  }
+
+  private static Optional<CategoryCode> category(String code) {
+    try {
+      return Optional.of(CategoryCode.fromCode(code));
+    } catch (IllegalArgumentException e) {
+      return Optional.empty();
+    }
   }
 
   /** The budget in force in {@code month}; empty if there is none or it is cleared. */

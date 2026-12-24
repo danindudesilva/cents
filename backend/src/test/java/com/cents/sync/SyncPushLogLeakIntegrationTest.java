@@ -2,6 +2,7 @@ package com.cents.sync;
 
 import static com.cents.sync.SyncPushClient.create;
 import static com.cents.sync.SyncPushClient.expense;
+import static com.cents.sync.SyncPushClient.setBudget;
 import static com.cents.sync.SyncPushClient.update;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -35,11 +36,14 @@ class SyncPushLogLeakIntegrationTest extends IntegrationTest {
         SyncPushClient.signUp(mvc, mapper, "zebra-" + UUID.randomUUID() + "@example.com");
     UUID id = UUID.randomUUID();
     Object valid = expense(7_654_300, "2025-12-31", "zebra-note");
-    phone.push(create(id, valid));
+    phone.push(create(id, valid), setBudget("WATER", 0, "2026-01", 7_654_300));
 
     JsonNode outcomes =
         phone.push(
             update(id, 5, valid),
+            setBudget("WATER", 0, "2026-01", 7_654_300),
+            setBudget("PHONE", 0, "2026-01", 7_654_301),
+            setBudget("INTERNET", 0, "zebra-month", 7_654_300),
             create(UUID.randomUUID(), expense(7_654_301, "2025-12-31", "zebra-note")),
             create(UUID.randomUUID(), expense(7_654_300.5, "2025-12-31", "zebra-note")),
             create(UUID.randomUUID(), expense(7_654_300, "zebra-date", "zebra-note")));
@@ -49,7 +53,8 @@ class SyncPushLogLeakIntegrationTest extends IntegrationTest {
     LoggerFactory.getLogger(getClass()).info("push finished");
 
     assertThat(outcomes.get(0).get("outcome").asString()).isEqualTo("conflict");
-    for (int i = 1; i < 4; i++) {
+    assertThat(outcomes.get(1).get("outcome").asString()).isEqualTo("conflict");
+    for (int i = 2; i < 7; i++) {
       assertThat(outcomes.get(i).get("outcome").asString()).isEqualTo("rejected");
     }
     assertThat(output)
