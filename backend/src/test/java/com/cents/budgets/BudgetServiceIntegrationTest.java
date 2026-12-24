@@ -191,6 +191,18 @@ class BudgetServiceIntegrationTest extends IntegrationTest {
     assertThat(rows()).isEqualTo(before);
   }
 
+  /** Postgres can't store a date much before 4713 BC, which is ISO year -4712. */
+  @Test
+  void aMonthTooEarlyToStoreIsRejected() {
+    YearMonth earliest = YearMonth.of(-4712, 1);
+    BudgetOutcome rejected = BudgetOutcome.rejected(Rejection.INVALID_MONTH);
+
+    assertThat(setFood(0, earliest.minusMonths(1), 100)).isEqualTo(rejected);
+    assertThat(clearFood(0, earliest.minusMonths(1))).isEqualTo(rejected);
+    assertThat(setFood(0, earliest, 100).status()).isEqualTo(Status.APPLIED);
+    assertFood(earliest, 100);
+  }
+
   @Test // AC-BUD-03
   void clearingAppliesFromThisMonthOn() {
     setFood(0, JAN, 5_000_000);

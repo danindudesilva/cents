@@ -76,6 +76,18 @@ record SyncPushClient(MockMvc mvc, ObjectMapper mapper, String accessToken) {
     return change("expense", "delete", id, baseVersion, null);
   }
 
+  static Map<String, Object> setBudget(
+      String category, int baseVersion, String effectiveMonth, Object amountMinor) {
+    Map<String, Object> payload =
+        Map.of("effectiveMonth", effectiveMonth, "amountMinor", amountMinor, "currency", "LKR");
+    return change("budget", "set", category, baseVersion, payload);
+  }
+
+  static Map<String, Object> clearBudget(String category, int baseVersion, String effectiveMonth) {
+    return change(
+        "budget", "clear", category, baseVersion, Map.of("effectiveMonth", effectiveMonth));
+  }
+
   static Map<String, Object> expense(Object amountMinor, String date, String note) {
     return Map.of(
         "amountMinor",

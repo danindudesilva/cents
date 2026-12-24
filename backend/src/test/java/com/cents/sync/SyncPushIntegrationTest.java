@@ -1,9 +1,11 @@
 package com.cents.sync;
 
 import static com.cents.sync.SyncPushClient.change;
+import static com.cents.sync.SyncPushClient.clearBudget;
 import static com.cents.sync.SyncPushClient.create;
 import static com.cents.sync.SyncPushClient.delete;
 import static com.cents.sync.SyncPushClient.expense;
+import static com.cents.sync.SyncPushClient.setBudget;
 import static com.cents.sync.SyncPushClient.update;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -311,7 +313,116 @@ class SyncPushIntegrationTest extends IntegrationTest {
     assertThat(version(id)).isEqualTo(1);
   }
 
+  // AC-BUD-07. The clock is in January 2026.
+
+  @Test
+  void aResentBudgetChangeIsAppliedOnce() throws Exception {
+    Map<String, Object> set = setBudget("WATER", 0, "2026-01", 50_000);
+    Map<String, Object> clear = clearBudget("WATER", 1, "2026-01");
+    assertThat(names(phone.push(set))).containsExactly("applied");
+    assertThat(names(phone.push(clear))).containsExactly("applied");
+
+    JsonNode setRetry = phone.push(set).get(0);
+    JsonNode clearRetry = phone.push(clear).get(0);
+
+    assertThat(setRetry.get("outcome").asString()).isEqualTo("duplicate");
+    assertThat(setRetry.get("version").asLong()).isEqualTo(1);
+    assertThat(clearRetry.get("outcome").asString()).isEqualTo("duplicate");
+    assertThat(clearRetry.get("version").asLong()).isEqualTo(2);
+    assertThat(budgetCopy("WATER").get("amountMinor").isNull()).isTrue(); // Still cleared.
+  }
+
+  @Test
+  void aStaleBudgetEditConflictsAndReturnsTheServerCopy() throws Exception {
+    phone.push(setBudget("WATER", 0, "2026-01", 50_000)); // Another phone.
+
+    for (Map<String, Object> stale :
+        List.of(setBudget("WATER", 0, "2026-01", 70_000), clearBudget("WATER", 0, "2026-01"))) {
+      for (JsonNode outcome : List.of(phone.push(stale).get(0), phone.push(stale).get(0))) {
+        assertThat(outcome.get("outcome").asString()).isEqualTo("conflict");
+        assertThat(outcome.has("expense")).isFalse();
+        JsonNode copy = outcome.get("budget");
+        assertThat(copy.get("categoryCode").asString()).isEqualTo("WATER");
+        assertThat(copy.get("effectiveMonth").asString()).isEqualTo("2026-01");
+        assertThat(copy.get("amountMinor").asLong()).isEqualTo(50_000);
+        assertThat(copy.get("currency").asString()).isEqualTo("LKR");
+        assertThat(copy.get("version").asLong()).isEqualTo(1);
+      }
+    }
+  }
+
+  /**
+   * A change on a version the server never issued always conflicts, so it shows the server copy.
+   */
+  private JsonNode budgetCopy(String category) throws Exception {
+    return phone.push(setBudget(category, 99, "2026-01", 100)).get(0).get("budget");
+  }
+
+  @Test
+  void oneBatchCanMixExpensesAndBudgets() throws Exception {
+    phone.push(setBudget("WATER", 0, "2026-01", 50_000));
+
+    JsonNode outcomes =
+        phone.push(
+            create(id, BUS),
+            setBudget("WATER", 0, "2026-01", 70_000),
+            update(UUID.randomUUID(), 1, TRAIN),
+            setBudget("PHONE", 0, "2026-01", 70_000));
+
+    assertThat(names(outcomes)).containsExactly("applied", "conflict", "rejected", "applied");
+  }
+
+  @Test
+  void anInvalidBudgetChangeIsRejectedWithoutStoppingTheBatch() throws Exception {
+    Map<String, Object> noVersion = setBudget("INTERNET", 0, "2026-01", 100);
+    noVersion.remove("baseVersion");
+
+    JsonNode outcomes =
+        phone.push(
+            setBudget("FOOD_GROCERIES", 0, "-5000-01", 100), // Postgres can't store it.
+            setBudget("TRANSPORT", 0, "2026-01", 0),
+            setBudget("PETS", 0, "2026-01", 100),
+            setBudget("PHONE", 0, "2026-01", 100.7),
+            setBudget("ELECTRICITY", 0, "January", 100),
+            change("budget", "set", "MEDICINE", 0, Map.of("effectiveMonth", "2026-01")),
+            change("budget", "create", "EDUCATION", 0, Map.of("effectiveMonth", "2026-01")),
+            change("budget", "clear", "OTHER", 0, null),
+            noVersion,
+            setBudget("WATER", 0, "2026-01", 50_000));
+
+    assertRejected(outcomes.get(0), "INVALID_MONTH");
+    assertRejected(outcomes.get(1), "INVALID_AMOUNT");
+    assertRejected(outcomes.get(2), "INVALID_CATEGORY");
+    for (int i = 3; i < 9; i++) {
+      assertRejected(outcomes.get(i), "INVALID_CHANGE");
+    }
+    assertThat(outcomes.get(9).get("outcome").asString()).isEqualTo("applied");
+  }
+
+  /** E16: the phone restores the budget from the server copy. */
+  @Test
+  void aRejectedBudgetEditReturnsTheServerCopy() throws Exception {
+    phone.push(setBudget("WATER", 0, "2026-01", 50_000));
+
+    JsonNode outcome = phone.push(setBudget("WATER", 1, "2026-01", 0)).get(0);
+
+    assertRejected(outcome, "INVALID_AMOUNT");
+    assertThat(outcome.get("budget").get("amountMinor").asLong()).isEqualTo(50_000);
+  }
+
   // Requests that break the contract
+
+  /** A category's months share one version, so the second change needs the first one's outcome. */
+  @Test
+  void twoMonthsOfOneCategoryAreABadRequest() throws Exception {
+    phone
+        .send(
+            List.of(
+                setBudget("WATER", 0, "2025-12", 50_000), setBudget("WATER", 1, "2026-01", 70_000)))
+        .andExpect(status().isBadRequest());
+
+    assertThat(budgetCopy("WATER")).isNull();
+  }
 
   @Test
   void twoChangesForOneRecordAreABadRequest() throws Exception {
