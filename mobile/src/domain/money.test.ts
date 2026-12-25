@@ -1,4 +1,4 @@
-import { expenseAmount, formatMoney, money, parseAmount } from './money';
+import { amountInput, expenseAmount, formatMoney, money, parseAmount } from './money';
 import { fixtures } from './testFixtures';
 
 const create = { expense: expenseAmount, any: money };
@@ -20,6 +20,15 @@ describe('shared table', () => {
   test.each(valid.filter((c) => c.kind === 'expense'))('$display parses back', (c) => {
     expect(parseAmount(c.display!)?.amountMinor).toBe(c.amountMinor);
   });
+});
+
+test.each([
+  [100, '1'],
+  [1_250_000, '12500'],
+  [1_000_000_000, '10000000'],
+])('%d is edited as "%s", which parses back', (amountMinor, text) => {
+  expect(amountInput(expenseAmount(amountMinor, 'LKR'))).toBe(text);
+  expect(parseAmount(text)?.amountMinor).toBe(amountMinor);
 });
 
 test.each([NaN, Infinity, 100.5, Number.MAX_SAFE_INTEGER + 1])(

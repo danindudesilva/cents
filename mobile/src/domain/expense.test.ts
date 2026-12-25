@@ -1,5 +1,12 @@
 import { today } from './dates';
-import { type ExpenseForm, noteCounter, validateExpense } from './expense';
+import {
+  changedElsewhere,
+  deletedElsewhere,
+  type ExpenseDetails,
+  type ExpenseForm,
+  noteCounter,
+  validateExpense,
+} from './expense';
 
 const TODAY = '2026-12-21';
 
@@ -78,5 +85,26 @@ describe('AC-EXP-05: note', () => {
   test('the counter shows the length out of 200', () => {
     expect(noteCounter('')).toBe('0/200');
     expect(noteCounter('x'.repeat(200))).toBe('200/200');
+  });
+});
+
+describe('messages about another device', () => {
+  const expense: ExpenseDetails = {
+    amount: { amountMinor: 1_250_000, currency: 'LKR' },
+    category: 'FOOD_GROCERIES',
+    date: '2026-12-05',
+    note: 'Lunch',
+  };
+
+  test('AC-EXP-10: changed', () => {
+    expect(changedElsewhere(expense)).toBe(
+      "'Food & Groceries Rs 12,500 on 5 Dec 2026' was changed on another device. Your change wasn't saved.",
+    );
+  });
+
+  test('AC-EXP-11: deleted', () => {
+    expect(deletedElsewhere(expense)).toBe(
+      "'Food & Groceries Rs 12,500 on 5 Dec 2026' was deleted on another device.",
+    );
   });
 });
