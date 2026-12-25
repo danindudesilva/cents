@@ -95,24 +95,23 @@ export function createSession() {
       const answer = await call<T>(method, path, { body, accessToken: token });
       return checkCurrent(started, answer);
     } catch (error) {
+      checkCurrent(started);
       if (!isUnauthorized(error)) {
         throw error;
       }
     }
 
-    checkCurrent(started);
     // Another request may have refreshed while this one was on its way.
     const newToken = accessToken && accessToken !== token ? accessToken : await refresh();
     try {
       const answer = await call<T>(method, path, { body, accessToken: newToken });
       return checkCurrent(started, answer);
     } catch (error) {
+      checkCurrent(started);
       if (!isUnauthorized(error)) {
         throw error;
       }
-      if (generation === started) {
-        expire();
-      }
+      expire();
       throw new SessionExpiredError();
     }
   }
@@ -148,14 +147,13 @@ export function createSession() {
     try {
       tokens = await call<Tokens>('POST', '/v1/auth/refresh', { body: { refreshToken } });
     } catch (error) {
+      checkCurrent(started);
       // Only a 401 ends the session. After any other failure the same token still works, even if the
       // server had already replaced it.
       if (!isUnauthorized(error)) {
         throw error;
       }
-      if (generation === started) {
-        expire();
-      }
+      expire();
       throw new SessionExpiredError();
     }
     checkCurrent(started);

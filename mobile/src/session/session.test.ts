@@ -46,9 +46,21 @@ function reopened(): Session {
 
 /** An answer that arrives when the test says so. */
 function delayed() {
-  let answer!: (response: Response) => void;
-  const response = new Promise<Response>((resolve) => (answer = resolve));
+  let answer!: (response: Response | Error) => void;
+  const response = new Promise<Response>((resolve, reject) => {
+    answer = (result) => (result instanceof Error ? reject(result) : resolve(result));
+  });
   return { response, answer };
+}
+
+/** Waits until this many requests have been sent, and gives up rather than hang. */
+async function untilSent(server: ReturnType<typeof mockFetch>, count: number): Promise<void> {
+  for (let turn = 0; server.requests().length < count; turn++) {
+    if (turn === 100) {
+      throw new Error(`Only ${server.requests().length} of ${count} requests were sent`);
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
 }
 
 beforeEach(() => SecureStore.setItem('session', 'null'));
@@ -241,6 +253,18 @@ describe('401 on a request', () => {
     expect(server.requests()).toHaveLength(3);
   });
 
+  test('parallel requests both refused after a shared refresh expire it once', async () => {
+    const session = signedIn();
+    mockFetch(signInAgain(), signInAgain(), reply(200, second), signInAgain(), signInAgain());
+    const seen = jest.fn();
+    session.subscribe(seen);
+    const [one, two] = await Promise.allSettled([pull(session), pull(session)]);
+    expect(one).toEqual({ status: 'rejected', reason: expect.any(SessionExpiredError) });
+    expect(two).toEqual({ status: 'rejected', reason: expect.any(SessionExpiredError) });
+    expect(session.getState().status).toBe('expired');
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
   test('if the new token can’t be saved, the old one is used again', async () => {
     const session = reopened();
     jest.mocked(SecureStore.setItem).mockImplementationOnce(() => {
@@ -361,13 +385,33 @@ describe('a request still running when the session changes', () => {
     const slow = delayed();
     const server = mockFetch(signInAgain(), reply(200, second), slow.response);
     const old = pull(session);
-    while (server.requests().length < 3) {
-      await Promise.resolve();
-    }
+    await untilSent(server, 3);
     session.signIn(other);
     slow.answer(reply(200, { rows: ['data of account A'] }));
     await expect(old).rejects.toThrow(SessionExpiredError);
   });
+
+  // Otherwise account A's failure would be reported as account B's.
+  test.each([
+    ['the request', 1, () => signedIn(), []],
+    ['its retry', 3, () => signedIn(), [signInAgain(), reply(200, second)]],
+    ['its refresh', 1, () => reopened(), []],
+  ])(
+    'reports an ended session when %s fails after an account switch',
+    async (_, sent, open, before) => {
+      for (const failure of [problem(500, 'Down'), new TypeError('Network request failed')]) {
+        const session = open();
+        const slow = delayed();
+        const server = mockFetch(...before.map((answer) => answer.clone()), slow.response);
+        const old = pull(session);
+        await untilSent(server, sent);
+        session.signIn(other);
+        slow.answer(failure);
+        await expect(old).rejects.toThrow(SessionExpiredError);
+        expect(session.getState()).toMatchObject({ status: 'signedIn', accountId: ACCOUNT_B });
+      }
+    },
+  );
 
   test('is dropped after signing out', async () => {
     const session = signedIn();
@@ -392,9 +436,7 @@ describe('a request still running when the session changes', () => {
       reply(200, { cursor: 5 }),
     );
     const old = pull(session);
-    while (server.requests().length < 2) {
-      await Promise.resolve();
-    }
+    await untilSent(server, 2);
     session.signIn(other);
     expect(await pull(session)).toEqual({ cursor: 5 });
     expect(server.requests().slice(2)).toEqual([
@@ -420,13 +462,9 @@ describe('a request still running when the session changes', () => {
       refresh.response,
     );
     const one = pull(session);
-    while (server.requests().length < 3) {
-      await Promise.resolve();
-    }
+    await untilSent(server, 3);
     const two = pull(session);
-    while (server.requests().length < 5) {
-      await Promise.resolve();
-    }
+    await untilSent(server, 5);
     retry.answer(signInAgain());
     await expect(one).rejects.toThrow(SessionExpiredError);
     refresh.answer(reply(200, third));
