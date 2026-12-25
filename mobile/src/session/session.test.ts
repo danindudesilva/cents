@@ -44,6 +44,13 @@ function reopened(): Session {
   return createSession();
 }
 
+/** An answer that arrives when the test says so. */
+function delayed() {
+  let answer!: (response: Response) => void;
+  const response = new Promise<Response>((resolve) => (answer = resolve));
+  return { response, answer };
+}
+
 beforeEach(() => SecureStore.setItem('session', 'null'));
 
 test('a new install is signed out and sends nothing', async () => {
@@ -326,4 +333,157 @@ describe('when secure storage can’t be written', () => {
     await expect(pull(restarted)).rejects.toThrow(SessionExpiredError);
     expect(restarted.getState().status).toBe('expired');
   });
+});
+
+describe('a request still running when the session changes', () => {
+  const other = tokensFor(ACCOUNT_B, 'other');
+
+  test.each([
+    ['succeeds', () => reply(200, { rows: ['data of account A'] })],
+    ['gets a 401', signInAgain],
+  ])('that %s is dropped after an account switch', async (_, answer) => {
+    const session = signedIn();
+    const slow = delayed();
+    const server = mockFetch(slow.response);
+    const old = session.request('POST', '/v1/sync/push', { note: 'of account A' });
+    session.signOut();
+    session.signIn(other);
+    slow.answer(answer());
+
+    await expect(old).rejects.toThrow(SessionExpiredError);
+    // Above all, it is not sent again with account B's token.
+    expect(server.requests()).toHaveLength(1);
+    expect(session.getState()).toMatchObject({ status: 'signedIn', accountId: ACCOUNT_B });
+  });
+
+  test('is dropped when its retry succeeds after an account switch', async () => {
+    const session = signedIn();
+    const slow = delayed();
+    const server = mockFetch(signInAgain(), reply(200, second), slow.response);
+    const old = pull(session);
+    while (server.requests().length < 3) {
+      await Promise.resolve();
+    }
+    session.signIn(other);
+    slow.answer(reply(200, { rows: ['data of account A'] }));
+    await expect(old).rejects.toThrow(SessionExpiredError);
+  });
+
+  test('is dropped after signing out', async () => {
+    const session = signedIn();
+    const slow = delayed();
+    mockFetch(slow.response);
+    const old = pull(session);
+    session.signOut();
+    slow.answer(reply(200, {}));
+    await expect(old).rejects.toThrow(SessionExpiredError);
+    expect(session.getState().status).toBe('signedOut');
+  });
+
+  test('does not make the new session wait for the old refresh', async () => {
+    const session = signedIn();
+    const slow = delayed();
+    const next = tokensFor(ACCOUNT_B, 'next');
+    const server = mockFetch(
+      signInAgain(),
+      slow.response,
+      signInAgain(),
+      reply(200, next),
+      reply(200, { cursor: 5 }),
+    );
+    const old = pull(session);
+    while (server.requests().length < 2) {
+      await Promise.resolve();
+    }
+    session.signIn(other);
+    expect(await pull(session)).toEqual({ cursor: 5 });
+    expect(server.requests().slice(2)).toEqual([
+      pulledWith(other),
+      refreshedWith(other),
+      pulledWith(next),
+    ]);
+
+    slow.answer(reply(200, second));
+    await expect(old).rejects.toThrow(SessionExpiredError);
+    expect(storedText()).toContain(next.refreshToken);
+  });
+
+  test('a refresh that finishes after the session expired does not revive it', async () => {
+    const session = signedIn();
+    const retry = delayed();
+    const refresh = delayed();
+    const server = mockFetch(
+      signInAgain(),
+      reply(200, second),
+      retry.response,
+      signInAgain(),
+      refresh.response,
+    );
+    const one = pull(session);
+    while (server.requests().length < 3) {
+      await Promise.resolve();
+    }
+    const two = pull(session);
+    while (server.requests().length < 5) {
+      await Promise.resolve();
+    }
+    retry.answer(signInAgain());
+    await expect(one).rejects.toThrow(SessionExpiredError);
+    refresh.answer(reply(200, third));
+    await expect(two).rejects.toThrow(SessionExpiredError);
+
+    expect(session.getState().status).toBe('expired');
+    expect(createSession().getState().status).toBe('expired');
+    const after = mockFetch();
+    await expect(pull(session)).rejects.toThrow(SessionExpiredError);
+    expect(after.requests()).toEqual([]);
+  });
+});
+
+describe('failures that do not end the session', () => {
+  test.each([
+    ['a lost connection', new TypeError('Network request failed')],
+    ['a server error', problem(500, 'An unexpected error occurred')],
+    ['a 426', updateApp()],
+  ])('%s on the retry after a refresh', async (_, answer) => {
+    const session = signedIn();
+    const server = mockFetch(signInAgain(), reply(200, second), answer, reply(200, {}));
+    await expect(pull(session)).rejects.not.toThrow(SessionExpiredError);
+    expect(session.getState().status).toBe('signedIn');
+    await pull(session);
+    expect(server.requests().at(-1)).toEqual(pulledWith(second));
+  });
+
+  test('a failed refresh shared by parallel requests fails them all, and the next one tries again', async () => {
+    const session = reopened();
+    const server = mockFetch(problem(500, 'Down'), reply(200, second), reply(200, { cursor: 1 }));
+    const results = await Promise.allSettled([pull(session), pull(session)]);
+    expect(results).toEqual([
+      { status: 'rejected', reason: expect.objectContaining({ status: 500 }) },
+      { status: 'rejected', reason: expect.objectContaining({ status: 500 }) },
+    ]);
+    expect(await pull(session)).toEqual({ cursor: 1 });
+    expect(server.requests()).toEqual([
+      refreshedWith(first),
+      refreshedWith(first),
+      pulledWith(second),
+    ]);
+  });
+});
+
+test('parallel requests after a restart share one refresh', async () => {
+  const session = reopened();
+  const server = mockFetch(reply(200, second), reply(200, {}), reply(200, {}));
+  await Promise.all([pull(session), pull(session)]);
+  expect(server.requests()).toEqual([refreshedWith(first), pulledWith(second), pulledWith(second)]);
+});
+
+test('any answer but a 426 shows the app version is accepted again', async () => {
+  const session = signedIn();
+  mockFetch(updateApp(), new TypeError('Network request failed'), problem(500, 'Down'));
+  await expect(pull(session)).rejects.toThrow();
+  await expect(pull(session)).rejects.toThrow(NetworkError);
+  expect(session.getState().updateRequired).toBe(true);
+  await expect(pull(session)).rejects.toMatchObject({ status: 500 });
+  expect(session.getState().updateRequired).toBe(false);
 });

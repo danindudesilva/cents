@@ -4,6 +4,7 @@ import { ApiError, send, type Method } from '../api/http';
 
 const STORE_KEY = 'session';
 
+export type Credentials = { email: string; password: string };
 export type Tokens = { accessToken: string; refreshToken: string };
 
 export type SessionState = (
@@ -33,7 +34,7 @@ export function createSession() {
   let saved = load();
   let accessToken: string | null = null;
   let refreshing: Promise<string> | null = null;
-  /** Goes up on every sign in and sign out, so work started before one can tell. */
+  /** Goes up when a session starts or ends, so work started before that can tell. */
   let generation = 0;
   let state = stateOf(saved, false);
   const listeners = new Set<() => void>();
@@ -58,17 +59,21 @@ export function createSession() {
     replace({ accountId, refreshToken: tokens.refreshToken }, tokens.accessToken);
   }
 
+  /** Logs in or signs up at `path`. Throws ApiError or NetworkError if that fails. */
+  async function signInAt(path: string, credentials: Credentials): Promise<void> {
+    signIn(await call<Tokens>('POST', path, { body: credentials }));
+  }
+
   /** Forgets the session on this phone only. The account's local data stays (AC-SET-04). */
   function signOut(): void {
     replace(null, null);
   }
 
   function expire(): void {
-    if (!saved) {
-      return;
-    }
-    saved = { ...saved, refreshToken: null };
+    generation++;
+    saved = saved && { ...saved, refreshToken: null };
     accessToken = null;
+    refreshing = null;
     try {
       setItem(STORE_KEY, JSON.stringify(saved));
     } catch {
@@ -78,28 +83,29 @@ export function createSession() {
   }
 
   /**
-   * Sends a request as the signed-in user, refreshing the session if needed. Throws
-   * SessionExpiredError if there is no live session, or ApiError or NetworkError, which leave the
-   * session as it was.
+   * Sends a request as the signed-in user, refreshing the session if needed. Throws ApiError or
+   * NetworkError, which leave the session as it was, or SessionExpiredError if there is no live
+   * session. That includes one that ended meanwhile, so an account never gets another's data
+   * (AC-SET-06).
    */
   async function request<T>(method: Method, path: string, body?: unknown): Promise<T> {
     const started = generation;
     const token = accessToken ?? (await refresh());
     try {
-      return await call<T>(method, path, { body, accessToken: token });
+      const answer = await call<T>(method, path, { body, accessToken: token });
+      return checkCurrent(started, answer);
     } catch (error) {
       if (!isUnauthorized(error)) {
         throw error;
       }
     }
 
-    if (generation !== started) {
-      throw new SessionExpiredError();
-    }
+    checkCurrent(started);
     // Another request may have refreshed while this one was on its way.
     const newToken = accessToken && accessToken !== token ? accessToken : await refresh();
     try {
-      return await call<T>(method, path, { body, accessToken: newToken });
+      const answer = await call<T>(method, path, { body, accessToken: newToken });
+      return checkCurrent(started, answer);
     } catch (error) {
       if (!isUnauthorized(error)) {
         throw error;
@@ -109,6 +115,14 @@ export function createSession() {
       }
       throw new SessionExpiredError();
     }
+  }
+
+  /** Passes the value on, unless the session it belongs to has ended. */
+  function checkCurrent<T>(started: number, value?: T): T {
+    if (generation !== started) {
+      throw new SessionExpiredError();
+    }
+    return value as T;
   }
 
   /** At most one refresh at a time: of two parallel ones, only the later token would stay live. */
@@ -144,9 +158,7 @@ export function createSession() {
       }
       throw new SessionExpiredError();
     }
-    if (generation !== started) {
-      throw new SessionExpiredError();
-    }
+    checkCurrent(started);
     const next = { accountId, refreshToken: tokens.refreshToken };
     // Before using it. If this fails, the next refresh sends the old token, which still works.
     setItem(STORE_KEY, JSON.stringify(next));
@@ -183,6 +195,7 @@ export function createSession() {
       return () => listeners.delete(listener);
     },
     signIn,
+    signInAt,
     signOut,
     request,
   };
