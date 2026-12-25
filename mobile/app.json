@@ -5,6 +5,7 @@
     "version": "0.1.0",
     "platforms": ["android"],
     "orientation": "portrait",
-    "userInterfaceStyle": "light"
+    "userInterfaceStyle": "light",
+    "plugins": ["expo-secure-store"]
   }
 }
