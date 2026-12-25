@@ -30,6 +30,7 @@ import {
   type ExpenseForm,
   MAX_NOTE_LENGTH,
   noteCounter,
+  sameExpense,
   validateExpense,
 } from '../../domain/expense';
 import { amountInput } from '../../domain/money';
@@ -95,6 +96,10 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
     }
     if (expenseId === undefined || !shown) {
       createExpense(db, result.expense);
+      return true;
+    }
+    if (sameExpense(result.expense, shown)) {
+      // Queuing it would raise the version, and another phone's real edit would then be rejected.
       return true;
     }
     const state = checkUnchanged(db, expenseId, shown);

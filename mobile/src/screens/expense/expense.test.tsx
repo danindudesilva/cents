@@ -319,6 +319,24 @@ describe('Edit expense', () => {
     expect(queue()).toEqual(['update']);
   });
 
+  test('a save that changes nothing queues nothing', async () => {
+    await type('Amount (Rs)', '750');
+    await type('Amount (Rs)', '500');
+    await type('Note', ' Bus to Kandy ');
+    await press('Save');
+    await expectHeading('Month');
+    expect(stored()).toEqual([BUS]);
+    expect(queue()).toEqual([]);
+  });
+
+  test('a save that changes nothing keeps another phone’s change, without a notice', async () => {
+    db.runSync('UPDATE expense SET version = 2, amount_minor = 60000 WHERE id = ?', id);
+    await press('Save');
+    await expectHeading('Month');
+    expect(stored()).toMatchObject([{ amount: { amountMinor: 60_000 } }]);
+    expect(queue()).toEqual([]);
+  });
+
   test('AC-EXP-08: an edit has the same validation', async () => {
     await type('Amount (Rs)', '0');
     await pickDate('2026-12-26');
@@ -407,6 +425,7 @@ describe('Edit expense', () => {
   });
 
   test('AC-EXP-11: a save of an expense deleted elsewhere is refused', async () => {
+    await type('Amount (Rs)', '750');
     db.runSync('DELETE FROM expense WHERE id = ?', id);
     await press('Save');
     expect(errors()).toEqual([DELETED]);

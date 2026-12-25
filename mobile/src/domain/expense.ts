@@ -55,6 +55,16 @@ export function validateExpense(
   return { expense: { amount, category, date, note } };
 }
 
+export function sameExpense(a: ExpenseDetails, b: ExpenseDetails): boolean {
+  return (
+    a.amount.amountMinor === b.amount.amountMinor &&
+    a.amount.currency === b.amount.currency &&
+    a.category === b.category &&
+    a.date === b.date &&
+    a.note === b.note
+  );
+}
+
 /** E6: another phone changed the expense first. */
 export function changedElsewhere(expense: ExpenseDetails): string {
   return `${nameOf(expense)} was changed on another device. Your change wasn't saved.`;

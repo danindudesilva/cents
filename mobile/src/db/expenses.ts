@@ -3,7 +3,7 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 
 import type { CategoryCode } from '../domain/categories';
 import type { CalendarDate } from '../domain/dates';
-import type { ExpenseDetails } from '../domain/expense';
+import { type ExpenseDetails, sameExpense } from '../domain/expense';
 import { expenseAmount } from '../domain/money';
 import { enqueue } from './changeQueue';
 
@@ -45,13 +45,7 @@ export function checkUnchanged(
   if (!stored) {
     return 'deleted';
   }
-  const same =
-    stored.amount.amountMinor === shown.amount.amountMinor &&
-    stored.amount.currency === shown.amount.currency &&
-    stored.category === shown.category &&
-    stored.date === shown.date &&
-    stored.note === shown.note;
-  return same ? 'unchanged' : 'changed';
+  return sameExpense(stored, shown) ? 'unchanged' : 'changed';
 }
 
 // Each of these saves the row and its queue entry together, or neither (ADR-002).
