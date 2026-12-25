@@ -27,6 +27,7 @@ function confirmAll() {
 }
 
 const lkr = (amountMinor: number) => money(amountMinor, 'LKR');
+const NOTHING_SPENT = Object.fromEntries(CATEGORIES.map(({ code }) => [code, lkr(0)]));
 const dates = (month: string) => getMonth(db, month).expenses.map(({ date }) => date);
 
 test('AC-MON-03: the totals are the sums of the month’s expenses', () => {
@@ -35,15 +36,18 @@ test('AC-MON-03: the totals are the sums of the month’s expenses', () => {
   createExpense(db, expense('MEDICINE', 120_000, '2026-12-20'));
   const { total, byCategory } = getMonth(db, '2026-12');
   expect(total).toEqual(lkr(132_000));
-  expect(byCategory.TRANSPORT).toEqual(lkr(12_000));
-  expect(byCategory.MEDICINE).toEqual(lkr(120_000));
+  expect(byCategory).toEqual({
+    ...NOTHING_SPENT,
+    TRANSPORT: lkr(12_000),
+    MEDICINE: lkr(120_000),
+  });
 });
 
 test('AC-MON-03: a category with no spending is zero', () => {
   const { expenses, total, byCategory } = getMonth(db, '2026-12');
   expect(expenses).toEqual([]);
   expect(total).toEqual(lkr(0));
-  expect(byCategory).toEqual(Object.fromEntries(CATEGORIES.map(({ code }) => [code, lkr(0)])));
+  expect(byCategory).toEqual(NOTHING_SPENT);
 });
 
 test('AC-MON-03: a month has its first and last day, and nothing from the months beside it', () => {
@@ -76,6 +80,9 @@ test('AC-MON-04: unsynced creates, edits and deletes count', () => {
 test('an expense is unsynced until the server confirms its last change', () => {
   const id = createExpense(db, expense('PHONE', 10_000, '2026-12-01'));
   const unsynced = () => getMonth(db, '2026-12').expenses.map((e) => e.unsynced);
+  expect(unsynced()).toEqual([true]);
+  // Sent, but not confirmed yet.
+  nextBatch(db);
   expect(unsynced()).toEqual([true]);
   confirmAll();
   expect(unsynced()).toEqual([false]);
