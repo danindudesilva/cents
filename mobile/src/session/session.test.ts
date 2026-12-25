@@ -487,6 +487,29 @@ describe('a request still running when the session changes', () => {
     expect(storedText()).toContain(next.refreshToken);
   });
 
+  test('a refused retry keeps a newer token another request already fetched', async () => {
+    const session = signedIn();
+    const retry = delayed();
+    const server = mockFetch(
+      signInAgain(),
+      reply(200, second),
+      retry.response,
+      signInAgain(),
+      reply(200, third),
+      reply(200, {}),
+      reply(200, {}),
+    );
+    const one = pull(session);
+    await untilSent(server, 3);
+    await pull(session);
+    retry.answer(signInAgain());
+    await expect(one).rejects.toMatchObject({ status: 401 });
+
+    await pull(session);
+    expect(server.requests()).toHaveLength(7);
+    expect(server.requests().at(-1)).toEqual(pulledWith(third));
+  });
+
   test('a refused retry does not disturb a refresh another request started', async () => {
     const session = signedIn();
     const retry = delayed();
@@ -604,6 +627,39 @@ describe('overlapping log ins and sign outs', () => {
     expect(session.getState().status).toBe('signedOut');
   });
 
+  test('signing out twice at once deletes once, and a failure keeps me signed in', async () => {
+    const session = signedIn();
+    jest
+      .mocked(SecureStore.deleteItemAsync)
+      .mockClear()
+      .mockRejectedValueOnce(new Error('Disk full'));
+    const results = await Promise.allSettled([session.signOut(), session.signOut()]);
+    expect(results.map(({ status }) => status)).toEqual(['rejected', 'rejected']);
+    expect(SecureStore.deleteItemAsync).toHaveBeenCalledTimes(1);
+    expect(session.getState()).toMatchObject({ status: 'signedIn', accountId: ACCOUNT_A });
+    expect(storedText()).toContain(first.refreshToken);
+
+    await session.signOut();
+    expect(session.getState().status).toBe('signedOut');
+    expect(SecureStore.getItem('session')).toBeNull();
+  });
+
+  test('a log in still works when the sign out it waited for fails', async () => {
+    const session = signedIn();
+    let failDelete!: (error: Error) => void;
+    jest
+      .mocked(SecureStore.deleteItemAsync)
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => (failDelete = reject)));
+    const signOut = expect(session.signOut()).rejects.toThrow('Disk full');
+    const server = mockFetch(reply(200, other));
+    const logIn = session.signInAt(LOG_IN, credentials);
+    await untilSent(server, 1);
+    failDelete(new Error('Disk full'));
+    await Promise.all([signOut, logIn]);
+    expect(session.getState()).toMatchObject({ status: 'signedIn', accountId: ACCOUNT_B });
+    expect(storedText()).toContain(other.refreshToken);
+  });
+
   test('a log in waits for a sign out to finish, so its token is not deleted', async () => {
     const session = signedIn();
     let finishDelete!: () => void;
@@ -616,6 +672,8 @@ describe('overlapping log ins and sign outs', () => {
     const server = mockFetch(reply(200, other));
     const logIn = session.signInAt(LOG_IN, credentials);
     await untilSent(server, 1);
+    // Time for the log in to go wrong if it did not wait.
+    await new Promise((resolve) => setImmediate(resolve));
     finishDelete();
     await Promise.all([signOut, logIn]);
     expect(session.getState()).toMatchObject({ status: 'signedIn', accountId: ACCOUNT_B });

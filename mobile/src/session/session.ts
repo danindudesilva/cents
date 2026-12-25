@@ -38,7 +38,7 @@ export function createSession() {
   let generation = 0;
   /** Goes up on every log in, sign up and sign out, so only the last one counts. */
   let attempts = 0;
-  let signingOut: Promise<void> = Promise.resolve();
+  let signingOut: Promise<void> | null = null;
   let state = stateOf(saved, false);
   const listeners = new Set<() => void>();
 
@@ -72,7 +72,7 @@ export function createSession() {
     const attempt = ++attempts;
     const tokens = await call<Tokens>('POST', path, { body: credentials });
     // Otherwise a sign out still running could delete the new token.
-    await signingOut;
+    await signingOut?.catch(() => {});
     if (attempt !== attempts) {
       throw new SessionExpiredError();
     }
@@ -84,15 +84,20 @@ export function createSession() {
    * can't be deleted this throws and the user stays signed in: otherwise the session would come back
    * after a restart.
    */
-  async function signOut(): Promise<void> {
-    const before = { saved, accessToken };
+  function signOut(): Promise<void> {
     attempts++;
+    signingOut ??= forget().finally(() => {
+      signingOut = null;
+    });
+    return signingOut;
+  }
+
+  async function forget(): Promise<void> {
+    const before = { saved, accessToken };
     begin(null, null);
-    // Not setItem, which doesn't report a failed write on Android.
-    const deleting = deleteItemAsync(STORE_KEY);
-    signingOut = deleting.catch(() => {});
     try {
-      await deleting;
+      // Not setItem, which doesn't report a failed write on Android.
+      await deleteItemAsync(STORE_KEY);
     } catch (error) {
       begin(before.saved, before.accessToken);
       throw error;
