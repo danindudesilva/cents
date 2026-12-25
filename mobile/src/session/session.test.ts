@@ -293,3 +293,37 @@ describe('426 (E17)', () => {
     expect(syncBlockedMessage(session.getState())).toBeNull();
   });
 });
+
+describe('when secure storage can’t be written', () => {
+  const failNextWrite = () =>
+    jest.mocked(SecureStore.setItem).mockImplementationOnce(() => {
+      throw new Error('Keystore error');
+    });
+
+  test('signing in fails and leaves me signed out', () => {
+    const session = createSession();
+    failNextWrite();
+    expect(() => session.signIn(first)).toThrow('Keystore error');
+    expect(session.getState().status).toBe('signedOut');
+  });
+
+  test('signing out fails rather than leaving a hidden session behind', () => {
+    const session = signedIn();
+    failNextWrite();
+    expect(() => session.signOut()).toThrow('Keystore error');
+    expect(session.getState().status).toBe('signedIn');
+  });
+
+  test('an expired session still stops syncing, and expires again after a restart', async () => {
+    const session = reopened();
+    failNextWrite();
+    mockFetch(signInAgain());
+    await expect(pull(session)).rejects.toThrow(SessionExpiredError);
+    expect(session.getState().status).toBe('expired');
+
+    const restarted = createSession();
+    mockFetch(signInAgain());
+    await expect(pull(restarted)).rejects.toThrow(SessionExpiredError);
+    expect(restarted.getState().status).toBe('expired');
+  });
+});
