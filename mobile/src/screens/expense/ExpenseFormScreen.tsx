@@ -1,0 +1,246 @@
+import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import { useRef, useState } from 'react';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+
+import { useAccountDatabase } from '../../db/AccountDatabase';
+import {
+  checkUnchanged,
+  createExpense,
+  deleteExpense,
+  getExpense,
+  updateExpense,
+} from '../../db/expenses';
+import { CATEGORIES } from '../../domain/categories';
+import { formatDate, previousDay, today } from '../../domain/dates';
+import {
+  changedElsewhere,
+  deletedElsewhere,
+  type ExpenseDetails,
+  type ExpenseErrors,
+  type ExpenseForm,
+  MAX_NOTE_LENGTH,
+  noteCounter,
+  validateExpense,
+} from '../../domain/expense';
+import { amountInput } from '../../domain/money';
+import type { RootStackScreenProps } from '../../navigation/types';
+import { ErrorText, FormField } from '../FormField';
+import { Choice } from './Choice';
+
+const CATEGORY_OPTIONS = CATEGORIES.map(({ code, label }) => ({ value: code, label }));
+
+/** Adds an expense, or edits the one in the route. */
+export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'ExpenseForm'>) {
+  const { expenseId } = route.params;
+  const db = useAccountDatabase();
+  /** The saved expense that the form was filled from. Null when adding. */
+  const [shown, setShown] = useState(() =>
+    expenseId === undefined ? null : getExpense(db, expenseId),
+  );
+  const [form, setForm] = useState(() => toForm(shown));
+  const [errors, setErrors] = useState<ExpenseErrors & { form?: string }>({});
+  const [deleted, setDeleted] = useState(
+    expenseId !== undefined && !shown ? 'This expense was deleted' : null,
+  );
+  // The screen stays up while it closes, so a second tap would add the expense twice.
+  const done = useRef(false);
+
+  const edit = (changes: Partial<ExpenseForm>) =>
+    setForm((current) => ({ ...current, ...changes }));
+
+  /** Runs `write` and closes the form, unless it returns false. */
+  function submit(write: () => boolean) {
+    if (done.current) {
+      return;
+    }
+    try {
+      if (!write()) {
+        return;
+      }
+    } catch {
+      // For example, the phone's storage is full.
+      setErrors({ form: 'Something went wrong. Please try again' });
+      return;
+    }
+    done.current = true;
+    navigation.goBack();
+  }
+
+  function save(): boolean {
+    const result = validateExpense(form, today());
+    if ('errors' in result) {
+      setErrors(result.errors);
+      return false;
+    }
+    if (expenseId === undefined || !shown) {
+      createExpense(db, result.expense);
+      return true;
+    }
+    const state = checkUnchanged(db, expenseId, shown);
+    if (state === 'deleted') {
+      setDeleted(deletedElsewhere(shown));
+      return false;
+    }
+    if (state === 'changed') {
+      showTheirs(expenseId, shown);
+      return false;
+    }
+    updateExpense(db, expenseId, result.expense);
+    return true;
+  }
+
+  function remove(id: string, expense: ExpenseDetails): boolean {
+    const state = checkUnchanged(db, id, expense);
+    if (state === 'changed') {
+      showTheirs(id, expense);
+      return false;
+    }
+    // Already deleted on another phone counts as done (AC-EXP-12).
+    if (state === 'unchanged') {
+      deleteExpense(db, id);
+    }
+    return true;
+  }
+
+  /** Another phone changed the expense while the form was open, so start again from its copy. */
+  function showTheirs(id: string, mine: ExpenseDetails) {
+    const theirs = getExpense(db, id);
+    setShown(theirs);
+    setForm(toForm(theirs));
+    setErrors({ form: changedElsewhere(mine) });
+  }
+
+  function confirmDelete(id: string, expense: ExpenseDetails) {
+    Alert.alert('Delete this expense?', "You can't undo this.", [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => submit(() => remove(id, expense)) },
+    ]);
+  }
+
+  function pickDate() {
+    // UTC both ways, so the phone's time zone can't move the date to another day.
+    DateTimePickerAndroid.open({
+      mode: 'date',
+      timeZoneName: 'UTC',
+      value: new Date(`${form.date}T00:00:00Z`),
+      onValueChange: (_, picked) => edit({ date: picked.toISOString().slice(0, 10) }),
+    });
+  }
+
+  const title = (
+    <Text accessibilityRole="header" style={styles.title}>
+      {expenseId === undefined ? 'Add expense' : 'Edit expense'}
+    </Text>
+  );
+  if (deleted) {
+    return (
+      <ScrollView contentContainerStyle={styles.content}>
+        {title}
+        <ErrorText>{deleted}</ErrorText>
+      </ScrollView>
+    );
+  }
+
+  const now = today();
+  return (
+    // Otherwise the first tap on a button only closes the keyboard.
+    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+      {title}
+      <FormField
+        label="Amount (Rs)"
+        value={form.amountText}
+        onChangeText={(amountText) => edit({ amountText })}
+        error={errors.amount}
+        keyboardType="number-pad"
+        autoFocus={expenseId === undefined}
+      />
+      <View style={styles.field}>
+        <Text style={styles.label}>Category</Text>
+        <Choice
+          label="Category"
+          options={CATEGORY_OPTIONS}
+          selected={form.category}
+          onSelect={(category) => edit({ category })}
+        />
+        <ErrorText>{errors.category}</ErrorText>
+      </View>
+      <View style={styles.field}>
+        <Text style={styles.label}>Date</Text>
+        <Choice
+          label="Date"
+          options={[
+            { value: now, label: 'Today' },
+            { value: previousDay(now), label: 'Yesterday' },
+          ]}
+          selected={form.date}
+          onSelect={(date) => edit({ date })}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Date, ${formatDate(form.date)}`}
+          onPress={pickDate}
+          style={styles.date}
+        >
+          <Text style={styles.dateText}>{formatDate(form.date)}</Text>
+        </Pressable>
+        <ErrorText>{errors.date}</ErrorText>
+      </View>
+      <View style={styles.field}>
+        <FormField
+          label="Note"
+          value={form.note}
+          onChangeText={(note) => edit({ note })}
+          maxLength={MAX_NOTE_LENGTH}
+          autoCapitalize="sentences"
+          autoCorrect
+        />
+        <Text style={styles.label}>{noteCounter(form.note)}</Text>
+      </View>
+      <ErrorText>{errors.form}</ErrorText>
+      <Pressable accessibilityRole="button" onPress={() => submit(save)} style={styles.save}>
+        <Text style={styles.saveText}>Save</Text>
+      </Pressable>
+      {expenseId !== undefined && shown && (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => confirmDelete(expenseId, shown)}
+          style={styles.delete}
+        >
+          <Text style={styles.deleteText}>Delete</Text>
+        </Pressable>
+      )}
+    </ScrollView>
+  );
+}
+
+function toForm(expense: ExpenseDetails | null): ExpenseForm {
+  return expense
+    ? {
+        amountText: amountInput(expense.amount),
+        category: expense.category,
+        date: expense.date,
+        note: expense.note,
+      }
+    : { amountText: '', category: null, date: today(), note: '' };
+}
+
+const styles = StyleSheet.create({
+  content: { padding: 16, gap: 16 },
+  title: { fontSize: 24, fontWeight: 'bold', color: '#1f1f1f' },
+  field: { gap: 4 },
+  label: { fontSize: 14, color: '#1f1f1f' },
+  // SPEC §7: touch targets are at least 48 dp. minHeight lets large text grow the button.
+  date: { minHeight: 48, justifyContent: 'center' },
+  dateText: { fontSize: 16, color: '#0b57d0' },
+  save: {
+    minHeight: 48,
+    padding: 12,
+    borderRadius: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#0b57d0',
+  },
+  saveText: { fontSize: 16, color: '#ffffff' },
+  delete: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  deleteText: { fontSize: 16, color: '#b3261e' },
+});

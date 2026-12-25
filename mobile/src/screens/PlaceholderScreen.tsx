@@ -9,8 +9,8 @@ export function PlaceholderScreen({ title, links = [] }: { title: string; links?
       <Text accessibilityRole="header" style={styles.title}>
         {title}
       </Text>
-      {links.map(({ label, onPress }) => (
-        <Pressable key={label} accessibilityRole="button" onPress={onPress} style={styles.link}>
+      {links.map(({ label, onPress }, index) => (
+        <Pressable key={index} accessibilityRole="button" onPress={onPress} style={styles.link}>
           <Text style={styles.linkText}>{label}</Text>
         </Pressable>
       ))}

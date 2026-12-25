@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import App from '../../App';
 import { ACCOUNT_A, mockFetch, signInAgain, tokensFor } from '../api/testFixtures';
+import { openAccountDatabase } from '../db/database';
+import { createExpense } from '../db/expenses';
 import { session } from '../session/session';
 
 const heading = (name: string) => screen.findByRole('header', { name });
@@ -32,13 +34,28 @@ describe('signed in', () => {
     await render(<App />);
   });
 
-  test.each(['Add expense', 'Edit expense', 'Budgets', 'Settings'])(
+  test.each(['Add expense', 'Budgets', 'Settings'])(
     'opens %s from the month view',
     async (name) => {
       await tap(name);
       expect(await heading(name)).toBeOnTheScreen();
     },
   );
+
+  test('opens Edit expense from a saved expense', async () => {
+    const db = openAccountDatabase(ACCOUNT_A);
+    createExpense(db, {
+      amount: { amountMinor: 50_000, currency: 'LKR' },
+      category: 'TRANSPORT',
+      date: '2026-12-24',
+      note: '',
+    });
+    db.closeSync();
+    await act(() => session.signOut());
+    await act(() => session.signIn(tokensFor(ACCOUNT_A, 'second')));
+    await tap('Edit Transport Rs 500 on 24 Dec 2026');
+    expect(await heading('Edit expense')).toBeOnTheScreen();
+  });
 
   test('returns to Log in when the session is signed out', async () => {
     await tap('Settings');
