@@ -7,26 +7,30 @@ import { type ExpenseDetails, sameExpense } from '../domain/expense';
 import { expenseAmount } from '../domain/money';
 import { enqueue } from './changeQueue';
 
+export type ExpenseRow = {
+  category_code: CategoryCode;
+  amount_minor: number;
+  currency: string;
+  expense_date: CalendarDate;
+  note: string;
+};
+
 /** Null if it was deleted. */
 export function getExpense(db: SQLiteDatabase, id: string): ExpenseDetails | null {
-  const row = db.getFirstSync<{
-    category_code: CategoryCode;
-    amount_minor: number;
-    currency: string;
-    expense_date: CalendarDate;
-    note: string;
-  }>(
+  const row = db.getFirstSync<ExpenseRow>(
     'SELECT category_code, amount_minor, currency, expense_date, note FROM expense WHERE id = ?',
     id,
   );
-  return (
-    row && {
-      amount: expenseAmount(row.amount_minor, row.currency),
-      category: row.category_code,
-      date: row.expense_date,
-      note: row.note,
-    }
-  );
+  return row && toExpense(row);
+}
+
+export function toExpense(row: ExpenseRow): ExpenseDetails {
+  return {
+    amount: expenseAmount(row.amount_minor, row.currency),
+    category: row.category_code,
+    date: row.expense_date,
+    note: row.note,
+  };
 }
 
 /**

@@ -1,4 +1,13 @@
-import { formatDate, monthOf, monthRange, previousDay, today } from './dates';
+import {
+  formatDate,
+  formatMonth,
+  monthOf,
+  monthRange,
+  nextMonth,
+  previousDay,
+  previousMonth,
+  today,
+} from './dates';
 import { fixtures } from './testFixtures';
 
 test.each(fixtures.today)('at $instant, today in Colombo is $date', ({ instant, date }) => {
@@ -28,4 +37,21 @@ test.each([
   ['2027-01-05', '5 Jan 2027'],
 ])('%s shows as "%s"', (date, text) => {
   expect(formatDate(date)).toBe(text);
+});
+
+test.each([
+  ['2026-11', '2026-12'],
+  ['2026-12', '2027-01'],
+  ['2028-02', '2028-03'],
+])('AC-MON-02: %s comes just before %s', (earlier, later) => {
+  expect(nextMonth(earlier)).toBe(later);
+  expect(previousMonth(later)).toBe(earlier);
+});
+
+test.each([
+  ['2026-12', 'December 2026'],
+  ['2027-01', 'January 2027'],
+  ['2027-05', 'May 2027'],
+])('%s shows as "%s"', (month, text) => {
+  expect(formatMonth(month)).toBe(text);
 });
