@@ -2,7 +2,7 @@ import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
 
 import type { ExpenseDetails } from '../domain/expense';
 import { expenseAmount } from '../domain/money';
-import { confirmChange, dropChange, nextBatch } from './changeQueue';
+import { confirmChange, dropChange, nextBatch, rejectChange } from './changeQueue';
 import { openAccountDatabase } from './database';
 import { createExpense, deleteExpense, updateExpense } from './expenses';
 import { migrate } from './migrations';
@@ -207,6 +207,50 @@ describe('a change behind one in flight', () => {
   });
 });
 
+describe('a change behind a rejected one', () => {
+  test('an edit behind an edit is sent with the version the rejected one had', () => {
+    const id = syncedExpense(4);
+    updateExpense(db, id, details(2));
+    const [edit] = nextBatch(db);
+    updateExpense(db, id, details(3));
+    rejectChange(db, edit.changeId);
+    expect(nextBatch(db)).toEqual([
+      expect.objectContaining({ op: 'update', baseVersion: 4, payload: payload(3) }),
+    ]);
+  });
+
+  test('an edit behind a create becomes the create', () => {
+    const id = createExpense(db, details(1));
+    const [create] = nextBatch(db);
+    updateExpense(db, id, details(2));
+    rejectChange(db, create.changeId);
+    expect(nextBatch(db)).toEqual([
+      expect.objectContaining({
+        op: 'create',
+        recordId: id,
+        baseVersion: null,
+        payload: payload(2),
+      }),
+    ]);
+  });
+
+  test('a delete behind a create goes too, because the server never had the expense', () => {
+    const id = createExpense(db, details(1));
+    const [create] = nextBatch(db);
+    deleteExpense(db, id);
+    rejectChange(db, create.changeId);
+    expect(queue()).toEqual([]);
+  });
+
+  test('other records keep their changes', () => {
+    createExpense(db, details(1));
+    const other = createExpense(db, details(2));
+    const [create] = nextBatch(db);
+    rejectChange(db, create.changeId);
+    expect(queue().map((entry) => entry.record_id)).toEqual([other]);
+  });
+});
+
 describe('batches', () => {
   test('is empty when nothing is queued', () => {
     expect(nextBatch(db)).toEqual([]);
@@ -225,6 +269,7 @@ describe('batches', () => {
     const unsent = queue()[0].change_id;
     expect(() => confirmChange(db, unsent, 1)).toThrow('not in flight');
     expect(() => dropChange(db, unsent)).toThrow('not in flight');
+    expect(() => rejectChange(db, unsent)).toThrow('not in flight');
     expect(queue()).toHaveLength(1);
   });
 

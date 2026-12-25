@@ -2,7 +2,7 @@ import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
 
 import { expenseAmount } from '../domain/money';
 import { saveBudget } from './budgets';
-import { confirmChange, dropChange, nextBatch } from './changeQueue';
+import { confirmChange, dropChange, nextBatch, rejectChange } from './changeQueue';
 import { migrate } from './migrations';
 
 let db: SQLiteDatabase;
@@ -143,4 +143,19 @@ test('AC-BUD-07: dropping a stale change drops the category’s later months and
   const dropped = dropChange(db, first.changeId);
   expect(dropped.map(({ payload }) => payload!.effectiveMonth)).toEqual(['2026-11', '2026-12']);
   expect(queueLength()).toBe(0);
+});
+
+test('a month behind a rejected one is still sent, with the version the rejected one had', () => {
+  addSynced('2026-11', 3);
+  // Set while the phone's clock was fast, then again once it was right.
+  saveBudget(db, 'TRANSPORT', '2027-01', rs(100));
+  saveBudget(db, 'TRANSPORT', '2026-12', rs(200));
+  const [january] = nextBatch(db);
+  rejectChange(db, january.changeId);
+  expect(nextBatch(db)).toEqual([
+    expect.objectContaining({
+      baseVersion: 3,
+      payload: { effectiveMonth: '2026-12', amountMinor: 20000, currency: 'LKR' },
+    }),
+  ]);
 });

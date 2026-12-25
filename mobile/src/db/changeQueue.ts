@@ -74,7 +74,8 @@ export function enqueue(db: SQLiteDatabase, change: NewChange): void {
 
 /**
  * The changes to push now, oldest first and one per record. They stay in flight until each is
- * confirmed or dropped. Until then this returns the same ones, so a retry can't apply a change twice.
+ * confirmed, dropped or rejected. Until then this returns the same ones, so a retry can't apply a
+ * change twice.
  */
 export function nextBatch(db: SQLiteDatabase): QueuedChange[] {
   const unfinished = inFlight(db);
@@ -117,8 +118,8 @@ export function confirmChange(db: SQLiteDatabase, changeId: string, version: num
 }
 
 /**
- * The server refused the change (`conflict`, `deleted` or `rejected`). Removes it and the record's
- * later changes, which were based on it, and returns them all, oldest first. The caller restores the
+ * The record was changed or deleted on another phone (`conflict` or `deleted`). Removes the change and
+ * the record's later ones, which were based on it, and returns them all, oldest first. The caller restores the
  * rows from the server copy. To do both in one transaction, call this inside it.
  */
 export function dropChange(db: SQLiteDatabase, changeId: string): QueuedChange[] {
@@ -130,6 +131,31 @@ export function dropChange(db: SQLiteDatabase, changeId: string): QueuedChange[]
     sent.recordId,
   );
   return dropped.map(toChange);
+}
+
+/**
+ * The server refused the change itself (`rejected`), so its version of the record is unchanged. Removes
+ * only this change; the next one for the record takes its place. Call it in the transaction that
+ * restores the row, and leave the row alone if it still has a queued change.
+ */
+export function rejectChange(db: SQLiteDatabase, changeId: string): void {
+  const sent = findInFlight(db, changeId);
+  db.runSync('DELETE FROM change_queue WHERE position = ?', sent.position);
+  const [next] = entriesOf(db, sent);
+  if (!next) {
+    return;
+  }
+  if (sent.op === 'create' && next.op === 'delete') {
+    // The server never had the expense.
+    db.runSync('DELETE FROM change_queue WHERE position = ?', next.position);
+    return;
+  }
+  db.runSync(
+    'UPDATE change_queue SET op = ?, base_version = ? WHERE position = ?',
+    sent.op === 'create' ? 'create' : next.op,
+    sent.baseVersion,
+    next.position,
+  );
 }
 
 function entriesOf(
