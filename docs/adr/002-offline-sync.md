@@ -1,6 +1,7 @@
 # ADR-002: Offline sync
 
 Status: Accepted · 2026-12-20 · Amended 2026-12-23 (push outcomes and repeats, #33) · Amended 2026-12-24 (pull pages, #34)
+· Amended 2026-12-25 (follow-ups, #39)
 
 ## Context
 Expenses and budgets are created, edited and deleted offline, then synced (AC-EXP-06). Retries must never
@@ -18,6 +19,9 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
   entry in flight is immutable, so a later change queues behind it, and its base version is set from the
   in-flight outcome. If that outcome is a conflict, the follow-ups for the record are dropped and one notice
   is shown.
+- **Follow-ups** (amendment, 2026-12-25, #39): `deleted` drops the record's follow-ups too, like a conflict. `rejected`
+  drops only that change, because the server's version is unchanged and a later change can still be valid. The next
+  one takes its base version. Behind a rejected create, an edit becomes the create and a delete is dropped.
 - **Push is batched:** `POST /v1/sync/push` takes an ordered batch (≤ 1 change per record) with one outcome per
   change: `applied | duplicate | conflict | deleted | rejected`. The next batch waits for the previous one.
   **Challenge:** a single 409 per request would mean 100 round-trips (≥ 30 s at 300 ms RTT plus TLS), so in a
