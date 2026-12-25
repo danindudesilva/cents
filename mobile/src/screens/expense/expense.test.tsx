@@ -67,6 +67,11 @@ function addSynced(expense = BUS): string {
   return id;
 }
 
+function breakQueue() {
+  db.execSync(`CREATE TRIGGER broken BEFORE INSERT ON change_queue
+    BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+}
+
 async function openApp() {
   await render(<App />);
   await expectHeading('Month');
@@ -265,8 +270,7 @@ describe('Add expense', () => {
   });
 
   test('says so when the expense can’t be written, and can save it afterwards', async () => {
-    db.execSync(`CREATE TRIGGER broken BEFORE INSERT ON change_queue
-      BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+    breakQueue();
     await type('Amount (Rs)', '500');
     await choose('Transport');
     await press('Save');
@@ -347,6 +351,23 @@ describe('Edit expense', () => {
     expect(queue()).toEqual([]);
   });
 
+  test('says so when an edit or delete can’t be written, and changes nothing', async () => {
+    breakQueue();
+    await type('Amount (Rs)', '750');
+    await press('Save');
+    expect(errors()).toEqual(['Something went wrong. Please try again']);
+
+    // Clears the error, so that the next one can only come from the delete.
+    await type('Amount (Rs)', '0');
+    await press('Save');
+    expect(errors()).toEqual([AMOUNT_ERROR]);
+    await press('Delete');
+    await answerDelete('Delete');
+    expect(errors()).toEqual(['Something went wrong. Please try again']);
+    expect(stored()).toEqual([BUS]);
+    expect(queue()).toEqual([]);
+  });
+
   describe('AC-EXP-10: another phone’s change was pulled while the form was open', () => {
     const THEIRS: ExpenseDetails = { ...BUS, amount: { amountMinor: 60_000, currency: 'LKR' } };
 
@@ -369,13 +390,19 @@ describe('Edit expense', () => {
       expect(nextBatch(db)).toMatchObject([{ op: 'update', baseVersion: 2 }]);
     });
 
-    test('a delete is refused, even if it came during the confirmation', async () => {
+    test('a delete is refused, even if it came during the confirmation, until I delete their copy', async () => {
       await press('Delete');
       pull();
       await answerDelete('Delete');
       expect(errors()).toEqual([CHANGED]);
       expect(stored()).toEqual([THEIRS]);
       expect(queue()).toEqual([]);
+
+      await press('Delete');
+      await answerDelete('Delete');
+      await expectHeading('Month');
+      expect(stored()).toEqual([]);
+      expect(nextBatch(db)).toMatchObject([{ op: 'delete', baseVersion: 2 }]);
     });
   });
 
