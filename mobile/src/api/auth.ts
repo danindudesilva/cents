@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query';
 
-import { session, type Credentials } from '../session/session';
+import type { Credentials } from '../domain/credentials';
+import { session } from '../session/session';
 
 // TanStack Query is only for calls that need a connection, like these (ADR-001). Expenses and budgets
 // come from SQLite.
