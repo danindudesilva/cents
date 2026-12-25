@@ -7,6 +7,7 @@ import {
   previousDay,
   previousMonth,
   today,
+  untilTomorrow,
 } from './dates';
 import { fixtures } from './testFixtures';
 
@@ -54,4 +55,11 @@ test.each([
   ['2027-05', 'May 2027'],
 ])('%s shows as "%s"', (month, text) => {
   expect(formatMonth(month)).toBe(text);
+});
+
+test.each([
+  ['2026-12-31T18:29:59Z', 1_000],
+  ['2026-12-31T18:30:00Z', 24 * 60 * 60 * 1000],
+])('at %s, tomorrow in Colombo is %i ms away', (instant, ms) => {
+  expect(untilTomorrow(new Date(instant))).toBe(ms);
 });

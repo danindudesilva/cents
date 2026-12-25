@@ -4,9 +4,12 @@ import App from '../../App';
 import { ACCOUNT_A, mockFetch, signInAgain, tokensFor } from '../api/testFixtures';
 import { openAccountDatabase } from '../db/database';
 import { createExpense } from '../db/expenses';
+import { formatDate, formatMonth, monthOf, today } from '../domain/dates';
 import { session } from '../session/session';
 
 const heading = (name: string) => screen.findByRole('header', { name });
+/** The month view's heading. */
+const monthView = () => formatMonth(monthOf(today()));
 const tap = async (name: string) => fireEvent.press(await screen.findByRole('button', { name }));
 
 afterEach(() => act(() => session.signOut()));
@@ -47,13 +50,13 @@ describe('signed in', () => {
     createExpense(db, {
       amount: { amountMinor: 50_000, currency: 'LKR' },
       category: 'TRANSPORT',
-      date: '2026-12-24',
+      date: today(),
       note: '',
     });
     db.closeSync();
     await act(() => session.signOut());
     await act(() => session.signIn(tokensFor(ACCOUNT_A, 'second')));
-    await tap('Edit Transport Rs 500 on 24 Dec 2026');
+    await tap(`Edit Transport Rs 500 on ${formatDate(today())}`);
     expect(await heading('Edit expense')).toBeOnTheScreen();
   });
 
@@ -61,7 +64,7 @@ describe('signed in', () => {
     await tap('Settings');
     await act(() => session.signOut());
     expect(await heading('Log in')).toBeOnTheScreen();
-    expect(screen.queryByRole('header', { name: 'Month' })).toBeNull();
+    expect(screen.queryByRole('header', { name: monthView() })).toBeNull();
   });
 });
 
@@ -70,7 +73,7 @@ describe('AC-AUTH-07 and AC-AUTH-08: opening the app with a session', () => {
 
   test('opens on the month view without asking me to log in', async () => {
     await render(<App />);
-    expect(await heading('Month')).toBeOnTheScreen();
+    expect(await heading(monthView())).toBeOnTheScreen();
   });
 
   test('still opens on the month view when the session has expired', async () => {
@@ -78,6 +81,6 @@ describe('AC-AUTH-07 and AC-AUTH-08: opening the app with a session', () => {
     await expect(session.request('GET', '/v1/sync/pull')).rejects.toThrow();
     expect(session.getState().status).toBe('expired');
     await render(<App />);
-    expect(await heading('Month')).toBeOnTheScreen();
+    expect(await heading(monthView())).toBeOnTheScreen();
   });
 });

@@ -81,7 +81,7 @@ function breakQueue() {
 
 async function openApp() {
   await render(<App />);
-  await expectHeading('Month');
+  await expectHeading('December 2026');
 }
 
 async function openAdd() {
@@ -132,7 +132,7 @@ describe('Add expense', () => {
     await choose('Food & Groceries');
     await type('Note', 'Lunch');
     await press('Save');
-    await expectHeading('Month');
+    await expectHeading('December 2026');
     expect(button('Edit Food & Groceries Rs 12,500 on 25 Dec 2026')).toBeOnTheScreen();
     expect(stored()).toEqual([
       {
@@ -173,7 +173,7 @@ describe('Add expense', () => {
     await pickDate('2026-12-26');
     jest.setSystemTime(new Date('2026-12-25T18:30:00Z'));
     await press('Save');
-    await expectHeading('Month');
+    await expectHeading('December 2026');
     expect(stored()).toMatchObject([{ date: '2026-12-26' }]);
   });
 
@@ -200,7 +200,7 @@ describe('Add expense', () => {
     await choose('Transport');
     await type('Note', note);
     await press('Save');
-    await expectHeading('Month');
+    await expectHeading('December 2026');
     expect(stored()).toMatchObject([{ note: saved }]);
   });
 
@@ -313,7 +313,7 @@ describe('Add expense', () => {
       onClick({});
       onClick({});
     });
-    await expectHeading('Month');
+    await expectHeading('December 2026');
     expect(stored()).toHaveLength(1);
   });
 
@@ -327,7 +327,7 @@ describe('Add expense', () => {
 
     db.execSync('DROP TRIGGER broken');
     await press('Save');
-    await expectHeading('Month');
+    await expectHeading('December 2026');
     expect(stored()).toHaveLength(1);
   });
 });
@@ -353,9 +353,10 @@ describe('Edit expense', () => {
     await pickDate('2026-11-30');
     await type('Note', 'Checkup');
     await press('Save');
-    await expectHeading('Month');
-    expect(button('Edit Health & Wellness Rs 750 on 30 Nov 2026')).toBeOnTheScreen();
+    await expectHeading('December 2026');
     expect(screen.queryByRole('button', { name: BUS_LINK })).toBeNull();
+    await press('Previous month');
+    expect(button('Edit Health & Wellness Rs 750 on 30 Nov 2026')).toBeOnTheScreen();
     expect(stored()).toEqual([
       {
         amount: { amountMinor: 75_000, currency: 'LKR' },
@@ -372,7 +373,7 @@ describe('Edit expense', () => {
     await type('Amount (Rs)', '500');
     await type('Note', ' Bus to Kandy ');
     await press('Save');
-    await expectHeading('Month');
+    await expectHeading('December 2026');
     expect(stored()).toEqual([BUS]);
     expect(queue()).toEqual([]);
   });
@@ -380,7 +381,7 @@ describe('Edit expense', () => {
   test('a save that changes nothing keeps another phone’s change, without a notice', async () => {
     db.runSync('UPDATE expense SET version = 2, amount_minor = 60000 WHERE id = ?', id);
     await press('Save');
-    await expectHeading('Month');
+    await expectHeading('December 2026');
     expect(stored()).toMatchObject([{ amount: { amountMinor: 60_000 } }]);
     expect(queue()).toEqual([]);
   });
@@ -403,7 +404,7 @@ describe('Edit expense', () => {
     await press('Delete');
     expect(stored()).toEqual([BUS]);
     await answerDelete('Delete');
-    await expectHeading('Month');
+    await expectHeading('December 2026');
     expect(screen.queryByRole('button', { name: BUS_LINK })).toBeNull();
     expect(stored()).toEqual([]);
     expect(queue()).toEqual(['delete']);
@@ -452,7 +453,7 @@ describe('Edit expense', () => {
 
       await type('Amount (Rs)', '750');
       await press('Save');
-      await expectHeading('Month');
+      await expectHeading('December 2026');
       expect(nextBatch(db)).toMatchObject([{ op: 'update', baseVersion: 2 }]);
     });
 
@@ -466,7 +467,7 @@ describe('Edit expense', () => {
 
       await press('Delete');
       await answerDelete('Delete');
-      await expectHeading('Month');
+      await expectHeading('December 2026');
       expect(stored()).toEqual([]);
       expect(nextBatch(db)).toMatchObject([{ op: 'delete', baseVersion: 2 }]);
     });
@@ -485,7 +486,7 @@ describe('Edit expense', () => {
     await press('Delete');
     db.runSync('DELETE FROM expense WHERE id = ?', id);
     await answerDelete('Delete');
-    await expectHeading('Month');
+    await expectHeading('December 2026');
     expect(errors()).toEqual([]);
     expect(queue()).toEqual([]);
   });
@@ -518,7 +519,7 @@ describe('two quick taps in the list', () => {
     await type('Amount (Rs)', '750');
     await choose('Medicine');
     await press('Save');
-    await expectHeading('Month');
+    await expectHeading('December 2026');
     expect(queue()).toEqual([category ? 'update' : 'create']);
     expect(stored()).toHaveLength(category ? 2 : 3);
   });
@@ -531,7 +532,7 @@ test('a confirmation of my own earlier change doesn’t block a save', async () 
   await type('Amount (Rs)', '750');
   confirmChange(db, nextBatch(db)[0].changeId, 2);
   await press('Save');
-  await expectHeading('Month');
+  await expectHeading('December 2026');
   expect(nextBatch(db)).toMatchObject([{ op: 'update', baseVersion: 2 }]);
 });
 
