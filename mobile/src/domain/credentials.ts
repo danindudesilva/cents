@@ -53,5 +53,9 @@ function checkNewPassword(password: string): string | null {
   if (length < MIN_PASSWORD_LENGTH) {
     return 'Use at least 10 characters';
   }
-  return length > MAX_PASSWORD_LENGTH ? 'Use at most 128 characters' : null;
+  if (length > MAX_PASSWORD_LENGTH) {
+    return 'Use at most 128 characters';
+  }
+  // Log in refuses these, so the account could never be used again.
+  return password.trim() ? null : 'Use more than just spaces';
 }

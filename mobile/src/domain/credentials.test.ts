@@ -31,6 +31,9 @@ describe('sign up', () => {
     // 10 UTF-16 units, but the server counts 5 characters.
     ['😀'.repeat(5), 'Use at least 10 characters'],
     ['x'.repeat(129), 'Use at most 128 characters'],
+    // Log in refuses these, so the account would be lost (#84).
+    [' '.repeat(10), 'Use more than just spaces'],
+    [' '.repeat(9), 'Use at least 10 characters'],
   ])('AC-AUTH-03: refuses the password "%s"', (password, message) => {
     expect(signUpWith(password)).toEqual({ errors: { password: message } });
   });

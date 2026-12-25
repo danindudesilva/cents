@@ -91,7 +91,13 @@ export function AuthForm({ title, auth, validate, newPassword = false, link }: P
       >
         <Text style={styles.buttonText}>{title}</Text>
       </Pressable>
-      <Pressable accessibilityRole="button" onPress={link.onPress} style={styles.link}>
+      <Pressable
+        accessibilityRole="button"
+        // Leaving Sign up closes this form, which would hide the error if the sign up failed.
+        disabled={auth.isPending}
+        onPress={link.onPress}
+        style={[styles.link, auth.isPending && styles.disabled]}
+      >
         <Text style={styles.linkText}>{link.label}</Text>
       </Pressable>
     </ScrollView>

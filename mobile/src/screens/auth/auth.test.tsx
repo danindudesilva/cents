@@ -134,6 +134,19 @@ describe('Sign up', () => {
     expect(screen.queryByText('Some fields are invalid')).toBeNull();
   });
 
+  test('I can’t leave while the sign up is pending, so I see its error', async () => {
+    const slow = delayed();
+    mockFetch(slow.response);
+    await signUp();
+    const linkWasDisabled = button('Log in').props.accessibilityState?.disabled;
+    // Answered before any check can fail, so that Jest isn't left with a pending request.
+    slow.answer(problem(409, TAKEN));
+    await settle();
+    expect(linkWasDisabled).toBe(true);
+    expect(screen.getByText(TAKEN)).toBeOnTheScreen();
+    expect(button('Log in')).toBeEnabled();
+  });
+
   test('a double tap sends one request', async () => {
     const server = mockFetch(reply(201, tokens), problem(409, TAKEN));
     await type('Email', EMAIL);
