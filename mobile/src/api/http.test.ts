@@ -55,19 +55,34 @@ test('a success that is not JSON did not come from our server', async () => {
   expect(await failure(send('GET', '/v1/sync/pull'))).toBeInstanceOf(NetworkError);
 });
 
-test('a request with no answer after 30 seconds is a NetworkError', async () => {
-  jest.useFakeTimers();
-  try {
+describe('a request gives up after 30 seconds', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  const untilAborted = (signal?: AbortSignal | null) =>
+    new Promise<never>((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(new Error('Aborted')));
+    });
+
+  test.each([
+    ['nothing arrives', (signal?: AbortSignal | null) => untilAborted(signal)],
+    [
+      'the answer stalls partway',
+      async (signal?: AbortSignal | null) => ({ ok: true, text: () => untilAborted(signal) }),
+    ],
+  ])('if %s, and not before', async (_, answer) => {
     global.fetch = ((_url: string, { signal }: RequestInit) =>
-      new Promise((_resolve, reject) => {
-        signal?.addEventListener('abort', () => reject(new Error('Aborted')));
-      })) as typeof fetch;
+      answer(signal)) as unknown as typeof fetch;
+    const settled = jest.fn();
     const error = failure(send('GET', '/v1/sync/pull'));
-    jest.advanceTimersByTime(30_000);
+    error.then(settled);
+
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(settled).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(settled).toHaveBeenCalled();
     expect(await error).toBeInstanceOf(NetworkError);
-  } finally {
-    jest.useRealTimers();
-  }
+  });
 });
 
 describe('the API address', () => {

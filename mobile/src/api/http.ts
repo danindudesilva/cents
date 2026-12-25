@@ -28,7 +28,7 @@ export type Method = 'GET' | 'POST' | 'DELETE';
 
 /**
  * Sends one request, without session handling: use `session.request` for calls that need a signed-in
- * user. Throws ApiError or NetworkError.
+ * user. Throws ApiError or NetworkError, or a plain Error if the build has no API address.
  */
 export async function send<T>(
   method: Method,
