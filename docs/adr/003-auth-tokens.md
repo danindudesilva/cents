@@ -3,7 +3,7 @@
 Status: Accepted · 2026-12-20 · Amended 2026-12-21 (Idempotency-Key exemption, #27; flaky-network exception
 signed off and implemented, #30) · Amended 2026-12-22 (sign up and log in without Idempotency-Key, lockout
 window, #28) · Amended 2026-12-22 (change password, #29) · Amended 2026-12-23 (log in returns 400 for wrong
-credentials, #64)
+credentials, #64) · Amended 2026-12-25 (lost sign up response, #41)
 
 ## Context
 Email + password. Access lasts 15 min and a session lasts 60 days, sliding on refresh. Refresh is single-use, and
@@ -30,10 +30,11 @@ deleting the account signs out all phones (AC-AUTH-10, AC-SET-08). Lockout is 5 
   request, and a lost response is handled by the flaky-network exception (T07). A repeated logout gets 401, which
   the app treats as signed out. Change password and delete account decide this in their own tasks.
 - **No Idempotency-Key on sign up or log in** (amendment, 2026-12-22, #28). A retry after a lost response gets 409 "An
-  account with this email already exists" (E12), and the app logs in with the same credentials instead. The
-  unique normalised email means a retry can never create a second account. Sign up needs no idempotency store.
-  **Log in** is exempt too: a retry is just another login. A lost response leaves an unused session, which
-  expires after 60 days.
+  account with this email already exists" (E12). The app shows that message and the user logs in by hand
+  (amendment, 2026-12-25, #41). It never logs in automatically: AC-AUTH-02 requires the message, and a wrong
+  password would count toward the lockout. The unique normalised email means a retry can never create a second
+  account. Sign up needs no idempotency store. **Log in** is exempt too: a retry is just another login. A lost
+  response leaves an unused session, which expires after 60 days.
 - **Change password** (amendment, 2026-12-22, #29): `POST /v1/auth/password` with the current and new
   password. In one transaction it locks the email's `login_lockout` row, which serialises changes and logins
   for the account. It then re-checks that the caller's session is still active, and reads the hash only

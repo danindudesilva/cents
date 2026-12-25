@@ -1,10 +1,10 @@
 import { deleteItemAsync, getItem, setItem } from 'expo-secure-store';
 
 import { ApiError, send, type Method } from '../api/http';
+import type { Credentials } from '../domain/credentials';
 
 const STORE_KEY = 'session';
 
-export type Credentials = { email: string; password: string };
 export type Tokens = { accessToken: string; refreshToken: string };
 
 export type SessionState = (
