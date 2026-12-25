@@ -8,6 +8,8 @@ Expo / React Native (TypeScript), Android only. Domain rules: root CLAUDE.md.
 ## Commands (run from `mobile/`)
 - Install: `npm ci`
 - Run: `npx expo start`
+- API address: `EXPO_PUBLIC_API_URL`. Development builds default to `http://10.0.2.2:8080`, which is this
+  computer as the emulator sees it. Other builds need it set.
 - Build check: `npx expo export --platform android` (release builds come in T32)
 - Tests: `npx jest`
 - Lint: `npx tsc --noEmit`, `npx eslint .` and `npx prettier --check .`; fix formatting with
