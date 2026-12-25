@@ -1,6 +1,15 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { type ComponentRef, useRef, useState } from 'react';
+import {
+  Alert,
+  type LayoutChangeEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAccountDatabase } from '../../db/AccountDatabase';
 import {
@@ -44,9 +53,17 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
   );
   // The screen stays up while it closes, so a second tap would add the expense twice.
   const done = useRef(false);
+  const insets = useSafeAreaInsets();
+  const fields = useRef<ComponentRef<typeof ScrollView>>(null);
+  /** How far down each field that can have an error is. */
+  const positions = useRef({ amount: 0, category: 0, date: 0 });
 
   const edit = (changes: Partial<ExpenseForm>) =>
     setForm((current) => ({ ...current, ...changes }));
+
+  function track(field: keyof ExpenseErrors, { nativeEvent }: LayoutChangeEvent) {
+    positions.current[field] = nativeEvent.layout.y;
+  }
 
   /** Runs `write` and closes the form, unless it returns false. */
   function submit(write: () => boolean) {
@@ -70,6 +87,9 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
     const result = validateExpense(form, today());
     if ('errors' in result) {
       setErrors(result.errors);
+      // Save is always visible, so the first error may be scrolled out of view.
+      const first = (['amount', 'category', 'date'] as const).find((field) => result.errors[field]);
+      fields.current?.scrollTo({ y: first && positions.current[first] });
       return false;
     }
     if (expenseId === undefined || !shown) {
@@ -143,73 +163,85 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
 
   const now = today();
   return (
-    // Otherwise the first tap on a button only closes the keyboard.
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-      {title}
-      <FormField
-        label="Amount (Rs)"
-        value={form.amountText}
-        onChangeText={(amountText) => edit({ amountText })}
-        error={errors.amount}
-        keyboardType="number-pad"
-        autoFocus={expenseId === undefined}
-      />
-      <View style={styles.field}>
-        <Text style={styles.label}>Category</Text>
-        <Choice
-          label="Category"
-          options={CATEGORY_OPTIONS}
-          selected={form.category}
-          onSelect={(category) => edit({ category })}
-        />
-        <ErrorText>{errors.category}</ErrorText>
-      </View>
-      <View style={styles.field}>
-        <Text style={styles.label}>Date</Text>
-        <Choice
-          label="Date"
-          options={[
-            { value: now, label: 'Today' },
-            { value: previousDay(now), label: 'Yesterday' },
-          ]}
-          selected={form.date}
-          onSelect={(date) => edit({ date })}
-        />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Date, ${formatDate(form.date)}`}
-          onPress={pickDate}
-          style={styles.date}
-        >
-          <Text style={styles.dateText}>{formatDate(form.date)}</Text>
+    <View style={styles.screen}>
+      <ScrollView
+        ref={fields}
+        testID="fields"
+        // Otherwise the first tap on an option only closes the keyboard.
+        keyboardShouldPersistTaps="handled"
+        contentContainerStyle={styles.content}
+      >
+        {title}
+        <View testID="amount" onLayout={(event) => track('amount', event)}>
+          <FormField
+            label="Amount (Rs)"
+            value={form.amountText}
+            onChangeText={(amountText) => edit({ amountText })}
+            error={errors.amount}
+            keyboardType="number-pad"
+            autoFocus={expenseId === undefined}
+          />
+        </View>
+        <View testID="category" onLayout={(event) => track('category', event)} style={styles.field}>
+          <Text style={styles.label}>Category</Text>
+          <Choice
+            label="Category"
+            options={CATEGORY_OPTIONS}
+            selected={form.category}
+            onSelect={(category) => edit({ category })}
+          />
+          <ErrorText>{errors.category}</ErrorText>
+        </View>
+        <View testID="date" onLayout={(event) => track('date', event)} style={styles.field}>
+          <Text style={styles.label}>Date</Text>
+          <Choice
+            label="Date"
+            options={[
+              { value: now, label: 'Today' },
+              { value: previousDay(now), label: 'Yesterday' },
+            ]}
+            selected={form.date}
+            onSelect={(date) => edit({ date })}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Date, ${formatDate(form.date)}`}
+            onPress={pickDate}
+            style={styles.date}
+          >
+            <Text style={styles.dateText}>{formatDate(form.date)}</Text>
+          </Pressable>
+          <ErrorText>{errors.date}</ErrorText>
+        </View>
+        <View style={styles.field}>
+          <FormField
+            label="Note"
+            value={form.note}
+            onChangeText={(note) => edit({ note })}
+            maxLength={MAX_NOTE_LENGTH}
+            autoCapitalize="sentences"
+            autoCorrect
+          />
+          <Text style={styles.label}>{noteCounter(form.note)}</Text>
+        </View>
+        {expenseId !== undefined && shown && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => confirmDelete(expenseId, shown)}
+            style={styles.delete}
+          >
+            <Text style={styles.deleteText}>Delete</Text>
+          </Pressable>
+        )}
+      </ScrollView>
+      {/* Outside the scrolling fields, so it stays visible above the keyboard. */}
+      <View style={[styles.footer, { paddingBottom: 8 + insets.bottom }]}>
+        <ErrorText>{errors.form}</ErrorText>
+        <Pressable accessibilityRole="button" onPress={() => submit(save)} style={styles.save}>
+          <Text style={styles.saveText}>Save</Text>
         </Pressable>
-        <ErrorText>{errors.date}</ErrorText>
       </View>
-      <View style={styles.field}>
-        <FormField
-          label="Note"
-          value={form.note}
-          onChangeText={(note) => edit({ note })}
-          maxLength={MAX_NOTE_LENGTH}
-          autoCapitalize="sentences"
-          autoCorrect
-        />
-        <Text style={styles.label}>{noteCounter(form.note)}</Text>
-      </View>
-      <ErrorText>{errors.form}</ErrorText>
-      <Pressable accessibilityRole="button" onPress={() => submit(save)} style={styles.save}>
-        <Text style={styles.saveText}>Save</Text>
-      </Pressable>
-      {expenseId !== undefined && shown && (
-        <Pressable
-          accessibilityRole="button"
-          onPress={() => confirmDelete(expenseId, shown)}
-          style={styles.delete}
-        >
-          <Text style={styles.deleteText}>Delete</Text>
-        </Pressable>
-      )}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -225,7 +257,9 @@ function toForm(expense: ExpenseDetails | null): ExpenseForm {
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
   content: { padding: 16, gap: 16 },
+  footer: { paddingHorizontal: 16, paddingTop: 8, gap: 8 },
   title: { fontSize: 24, fontWeight: 'bold', color: '#1f1f1f' },
   field: { gap: 4 },
   label: { fontSize: 14, color: '#1f1f1f' },

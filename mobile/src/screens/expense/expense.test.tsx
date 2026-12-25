@@ -1,7 +1,7 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { Alert } from 'react-native';
+import { Alert, ScrollView } from 'react-native';
 
 import App from '../../../App';
 import { ACCOUNT_A, mockFetch, tokensFor } from '../../api/testFixtures';
@@ -205,6 +205,31 @@ describe('Add expense', () => {
     );
     // Closing it without picking calls nothing.
     expect(button('Date, 25 Dec 2026')).toBeOnTheScreen();
+  });
+
+  test('Save doesn’t scroll with the fields, so it stays above the keyboard', () => {
+    expect(button('Save')).toBeOnTheScreen();
+    const fields = within(screen.getByTestId('fields'));
+    expect(fields.getByLabelText('Note')).toBeOnTheScreen();
+    expect(fields.queryByRole('button', { name: 'Save' })).toBeNull();
+  });
+
+  test('a refused save scrolls to the first error', async () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+    for (const [field, y] of [
+      ['amount', 60],
+      ['category', 150],
+      ['date', 600],
+    ] as const) {
+      const layout = { x: 0, y, width: 400, height: 80 };
+      await fireEvent(screen.getByTestId(field), 'layout', { nativeEvent: { layout } });
+    }
+    await type('Amount (Rs)', '500');
+    await pickDate('2026-12-26');
+    await press('Save');
+    expect(errors()).toEqual([CATEGORY_ERROR, DATE_ERROR]);
+    expect(scrollTo).toHaveBeenLastCalledWith({ y: 150 });
+    scrollTo.mockRestore();
   });
 
   test('has no Delete', () => {
