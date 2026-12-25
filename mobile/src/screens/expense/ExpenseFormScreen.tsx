@@ -2,6 +2,7 @@ import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  AppState,
   Keyboard,
   type LayoutChangeEvent,
   Pressable,
@@ -40,15 +41,23 @@ import { Choice } from './Choice';
 
 const CATEGORY_OPTIONS = CATEGORIES.map(({ code, label }) => ({ value: code, label }));
 
+const DAY_OPTIONS = [
+  { value: 'today', label: 'Today' },
+  { value: 'yesterday', label: 'Yesterday' },
+] as const;
+
 /** Adds an expense, or edits the one in the route. */
 export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'ExpenseForm'>) {
-  const { expenseId } = route.params;
+  // Kept from the first render: a quick second tap in the list changes the open form's params.
+  const [expenseId] = useState(route.params.expenseId);
   const db = useAccountDatabase();
   /** The saved expense that the form was filled from. Null when adding. */
   const [shown, setShown] = useState(() =>
     expenseId === undefined ? null : getExpense(db, expenseId),
   );
   const [form, setForm] = useState(() => toForm(shown));
+  /** Today, for the Today and Yesterday choices. It moves on if the form is left open past midnight. */
+  const [now, setNow] = useState(today);
   const [errors, setErrors] = useState<ExpenseErrors & { form?: string }>({});
   const [deleted, setDeleted] = useState(
     expenseId !== undefined && !shown ? 'This expense was deleted' : null,
@@ -62,6 +71,25 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
 
   const edit = (changes: Partial<ExpenseForm>) =>
     setForm((current) => ({ ...current, ...changes }));
+
+  useEffect(() => {
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') {
+        return;
+      }
+      const current = today();
+      setNow(current);
+      // Once something is entered the date stays, because the user may have meant the day before.
+      setForm((form) => (isEmpty(form) && form.date === now ? { ...form, date: current } : form));
+    });
+    return () => listener.remove();
+  }, [now]);
+
+  function chooseDay(day: 'today' | 'yesterday') {
+    const current = today();
+    setNow(current);
+    edit({ date: day === 'today' ? current : previousDay(current) });
+  }
 
   function track(field: keyof ExpenseErrors, { nativeEvent }: LayoutChangeEvent) {
     positions.current[field] = nativeEvent.layout.y;
@@ -167,7 +195,7 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
     );
   }
 
-  const now = today();
+  const yesterday = previousDay(now);
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -202,12 +230,9 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
           <Text style={styles.label}>Date</Text>
           <Choice
             label="Date"
-            options={[
-              { value: now, label: 'Today' },
-              { value: previousDay(now), label: 'Yesterday' },
-            ]}
-            selected={form.date}
-            onSelect={(date) => edit({ date })}
+            options={DAY_OPTIONS}
+            selected={form.date === now ? 'today' : form.date === yesterday ? 'yesterday' : null}
+            onSelect={chooseDay}
           />
           <Pressable
             accessibilityRole="button"
@@ -268,6 +293,10 @@ function useNavigationBarSpace(): number {
     return () => listeners.forEach((listener) => listener.remove());
   }, []);
   return keyboardOpen ? 0 : bottom;
+}
+
+function isEmpty({ amountText, category, note }: ExpenseForm): boolean {
+  return amountText === '' && category === null && note === '';
 }
 
 function toForm(expense: ExpenseDetails | null): ExpenseForm {

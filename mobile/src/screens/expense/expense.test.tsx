@@ -1,7 +1,7 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { Alert, DeviceEventEmitter, ScrollView } from 'react-native';
+import { Alert, AppState, DeviceEventEmitter, ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import App from '../../../App';
@@ -29,6 +29,13 @@ const BUS_LINK = 'Edit Transport Rs 500 on 24 Dec 2026';
 
 const picker = jest.mocked(DateTimePickerAndroid.open);
 const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+
+type AppStateListener = Parameters<typeof AppState.addEventListener>[1];
+const appStateListeners = new Set<AppStateListener>();
+jest.spyOn(AppState, 'addEventListener').mockImplementation((_, listener) => {
+  appStateListeners.add(listener);
+  return { remove: () => appStateListeners.delete(listener) } as never;
+});
 
 /** A second connection to the app's database, to set up and check what is stored. */
 let db: SQLiteDatabase;
@@ -87,6 +94,12 @@ async function openEdit(link = BUS_LINK) {
   await openApp();
   await press(link);
   await expectHeading('Edit expense');
+}
+
+/** Leaves the app and comes back to it at `time`. */
+async function returnAt(time: string) {
+  jest.setSystemTime(new Date(time));
+  await act(() => appStateListeners.forEach((listener) => listener('active')));
 }
 
 async function answerDelete(answer: 'Cancel' | 'Delete') {
@@ -200,6 +213,40 @@ describe('Add expense', () => {
     expect(button('Date, 24 Dec 2026')).toBeOnTheScreen();
   });
 
+  describe('left open past midnight in Colombo', () => {
+    const NEXT_MORNING = '2026-12-26T02:30:00Z';
+
+    test('Today and Yesterday pick the new dates', async () => {
+      await type('Amount (Rs)', '500');
+      jest.setSystemTime(new Date(NEXT_MORNING));
+      await choose('Today');
+      expect(button('Date, 26 Dec 2026')).toBeOnTheScreen();
+      expect(screen.getByRole('radio', { name: 'Today' })).toBeChecked();
+      await choose('Yesterday');
+      expect(button('Date, 25 Dec 2026')).toBeOnTheScreen();
+      expect(screen.getByRole('radio', { name: 'Yesterday' })).toBeChecked();
+    });
+
+    test('an empty form moves to the new day when I return', async () => {
+      await returnAt(NEXT_MORNING);
+      expect(button('Date, 26 Dec 2026')).toBeOnTheScreen();
+      expect(screen.getByRole('radio', { name: 'Today' })).toBeChecked();
+    });
+
+    test('a form I had started keeps its date, now marked Yesterday', async () => {
+      await type('Amount (Rs)', '500');
+      await returnAt(NEXT_MORNING);
+      expect(button('Date, 25 Dec 2026')).toBeOnTheScreen();
+      expect(screen.getByRole('radio', { name: 'Yesterday' })).toBeChecked();
+    });
+
+    test('a date I had picked stays', async () => {
+      await pickDate('2026-12-20');
+      await returnAt(NEXT_MORNING);
+      expect(button('Date, 20 Dec 2026')).toBeOnTheScreen();
+    });
+  });
+
   test('the picker opens on the chosen date, whatever the phone’s time zone', async () => {
     await press('Date, 25 Dec 2026');
     expect(picker).toHaveBeenCalledWith(
@@ -222,9 +269,10 @@ describe('Add expense', () => {
 
   test('the space for the navigation bar goes while the keyboard is open', async () => {
     const insets = jest.mocked(useSafeAreaInsets);
-    const original = insets.getMockImplementation();
+    const original = insets.getMockImplementation()!;
+    // Calls the original for its hooks, whose order must not change.
     const bottomInset = (bottom: number) =>
-      insets.mockReturnValue({ top: 0, right: 0, bottom, left: 0 });
+      insets.mockImplementation(() => ({ ...original(), bottom }));
     // Android reports the keyboard's height as the navigation bar's while it is open.
     bottomInset(300);
     await act(() => DeviceEventEmitter.emit('keyboardDidShow'));
@@ -440,6 +488,39 @@ describe('Edit expense', () => {
     await expectHeading('Month');
     expect(errors()).toEqual([]);
     expect(queue()).toEqual([]);
+  });
+});
+
+describe('two quick taps in the list', () => {
+  const FOOD: ExpenseDetails = { ...BUS, category: 'FOOD_GROCERIES' };
+  const FOOD_LINK = 'Edit Food & Groceries Rs 500 on 24 Dec 2026';
+
+  test.each([
+    [BUS_LINK, 'Add expense', 'Edit expense', 'Transport'],
+    ['Add expense', BUS_LINK, 'Add expense', null],
+    [BUS_LINK, FOOD_LINK, 'Edit expense', 'Transport'],
+  ])('%s, then %s: the form keeps to the first', async (first, second, title, category) => {
+    addSynced();
+    addSynced(FOOD);
+    await openApp();
+    const taps = [button(first), button(second)].map(({ props }) => props.onClick);
+    // The form has opened, but its animation hasn't covered the list yet.
+    for (const tap of taps) {
+      await act(async () => tap({}));
+    }
+    await expectHeading(title);
+    expect(screen.getByLabelText('Amount (Rs)').props.value).toBe(category ? '500' : '');
+    for (const name of ['Transport', 'Food & Groceries']) {
+      const checked = screen.getByRole('radio', { name }).props.accessibilityState.checked;
+      expect(checked).toBe(name === category);
+    }
+
+    await type('Amount (Rs)', '750');
+    await choose('Medicine');
+    await press('Save');
+    await expectHeading('Month');
+    expect(queue()).toEqual([category ? 'update' : 'create']);
+    expect(stored()).toHaveLength(category ? 2 : 3);
   });
 });
 
