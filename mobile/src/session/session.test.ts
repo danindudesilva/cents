@@ -654,6 +654,8 @@ describe('overlapping log ins and sign outs', () => {
     const server = mockFetch(reply(200, other));
     const logIn = session.signInAt(LOG_IN, credentials);
     await untilSent(server, 1);
+    // Let the log in be answered first, so that it is waiting for the sign out.
+    await new Promise((resolve) => setImmediate(resolve));
     failDelete(new Error('Disk full'));
     await Promise.all([signOut, logIn]);
     expect(session.getState()).toMatchObject({ status: 'signedIn', accountId: ACCOUNT_B });
