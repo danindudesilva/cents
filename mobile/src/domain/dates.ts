@@ -21,12 +21,15 @@ export function previousDay(date: CalendarDate): CalendarDate {
   return day.toISOString().slice(0, 10);
 }
 
-const MONTH_NAMES = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+const MONTH_NAMES =
+  'January February March April May June July August September October November December'.split(
+    ' ',
+  );
 
 /** `25 Dec 2026`, whatever the phone's locale. */
 export function formatDate(date: CalendarDate): string {
   const [year, month, day] = date.split('-').map(Number);
-  return `${day} ${MONTH_NAMES[month - 1]} ${year}`;
+  return `${day} ${MONTH_NAMES[month - 1].slice(0, 3)} ${year}`;
 }
 
 export function monthOf(date: CalendarDate): Month {
@@ -38,4 +41,18 @@ export function monthRange(month: Month): MonthRange {
   // Date.UTC counts months from 0, so this is the first day of the next month.
   const next = new Date(Date.UTC(year, monthNumber, 1));
   return { start: `${month}-01`, endExclusive: next.toISOString().slice(0, 10) };
+}
+
+export function nextMonth(month: Month): Month {
+  return monthOf(monthRange(month).endExclusive);
+}
+
+export function previousMonth(month: Month): Month {
+  return monthOf(previousDay(monthRange(month).start));
+}
+
+/** `December 2026`, whatever the phone's locale. */
+export function formatMonth(month: Month): string {
+  const [year, monthNumber] = month.split('-').map(Number);
+  return `${MONTH_NAMES[monthNumber - 1]} ${year}`;
 }
