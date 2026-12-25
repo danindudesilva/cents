@@ -8,3 +8,7 @@ export const getItem = jest.fn((key: string): string | null => items.get(key) ??
 export const setItem = jest.fn((key: string, value: string): void => {
   items.set(key, value);
 });
+
+export const deleteItemAsync = jest.fn(async (key: string): Promise<void> => {
+  items.delete(key);
+});

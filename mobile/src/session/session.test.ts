@@ -173,10 +173,10 @@ describe('credentials', () => {
     }
   });
 
-  test('signing out removes them', () => {
+  test('signing out removes them', async () => {
     const session = signedIn();
-    session.signOut();
-    expect(storedText()).not.toContain(first.refreshToken);
+    await session.signOut();
+    expect(SecureStore.getItem('session')).toBeNull();
     expect(session.getState().status).toBe('signedOut');
     expect(createSession().getState().status).toBe('signedOut');
   });
@@ -245,24 +245,57 @@ describe('401 on a request', () => {
     expect(server.requests().at(-1)).toEqual(pulledWith(second));
   });
 
-  test('a second 401 after refreshing expires the session', async () => {
+  test('a refused retry does not end the session: the next request refreshes again', async () => {
     const session = signedIn();
-    const server = mockFetch(signInAgain(), reply(200, second), signInAgain());
-    await expect(pull(session)).rejects.toThrow(SessionExpiredError);
-    expect(session.getState().status).toBe('expired');
-    expect(server.requests()).toHaveLength(3);
+    const server = mockFetch(
+      signInAgain(),
+      reply(200, second),
+      signInAgain(),
+      reply(200, third),
+      reply(200, { cursor: 1 }),
+    );
+    await expect(pull(session)).rejects.toMatchObject({ status: 401 });
+    expect(session.getState().status).toBe('signedIn');
+    expect(storedText()).toContain(second.refreshToken);
+
+    expect(await pull(session)).toEqual({ cursor: 1 });
+    expect(server.requests().slice(3)).toEqual([refreshedWith(second), pulledWith(third)]);
   });
 
-  test('parallel requests both refused after a shared refresh expire it once', async () => {
+  test('if the session really was ended, the next refresh is refused and it expires', async () => {
     const session = signedIn();
-    mockFetch(signInAgain(), signInAgain(), reply(200, second), signInAgain(), signInAgain());
+    const server = mockFetch(signInAgain(), reply(200, second), signInAgain(), signInAgain());
+    await expect(pull(session)).rejects.toMatchObject({ status: 401 });
+    await expect(pull(session)).rejects.toThrow(SessionExpiredError);
+    expect(session.getState().status).toBe('expired');
+    expect(server.requests()).toHaveLength(4);
+  });
+
+  test('a retry with a token another request fetched, by then too old, keeps the session', async () => {
+    const session = signedIn();
+    const slow = delayed();
+    mockFetch(slow.response, signInAgain(), reply(200, second), reply(200, {}), signInAgain());
+    const paused = pull(session);
+    await pull(session);
+    slow.answer(signInAgain());
+    await expect(paused).rejects.toMatchObject({ status: 401 });
+    expect(session.getState().status).toBe('signedIn');
+    expect(createSession().getState().status).toBe('signedIn');
+  });
+
+  test('parallel requests share a refused refresh, and the session expires once', async () => {
+    const session = signedIn();
+    const server = mockFetch(signInAgain(), signInAgain(), signInAgain());
     const seen = jest.fn();
     session.subscribe(seen);
-    const [one, two] = await Promise.allSettled([pull(session), pull(session)]);
-    expect(one).toEqual({ status: 'rejected', reason: expect.any(SessionExpiredError) });
-    expect(two).toEqual({ status: 'rejected', reason: expect.any(SessionExpiredError) });
+    const results = await Promise.allSettled([pull(session), pull(session)]);
+    expect(results).toEqual([
+      { status: 'rejected', reason: expect.any(SessionExpiredError) },
+      { status: 'rejected', reason: expect.any(SessionExpiredError) },
+    ]);
     expect(session.getState().status).toBe('expired');
     expect(seen).toHaveBeenCalledTimes(1);
+    expect(server.requests()).toHaveLength(3);
   });
 
   test('if the new token can’t be saved, the old one is used again', async () => {
@@ -290,7 +323,7 @@ describe('a refresh that finishes after the session changed', () => {
     let finish!: (response: Response) => void;
     mockFetch(new Promise<Response>((resolve) => (finish = resolve)));
     const old = pull(session);
-    session.signOut();
+    await session.signOut();
     const other = tokensFor(ACCOUNT_B, 'other');
     session.signIn(other);
     finish(answer());
@@ -338,11 +371,15 @@ describe('when secure storage can’t be written', () => {
     expect(session.getState().status).toBe('signedOut');
   });
 
-  test('signing out fails rather than leaving a hidden session behind', () => {
+  test('signing out fails, and I stay signed in, rather than coming back after a restart', async () => {
     const session = signedIn();
-    failNextWrite();
-    expect(() => session.signOut()).toThrow('Keystore error');
-    expect(session.getState().status).toBe('signedIn');
+    jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error('Disk full'));
+    await expect(session.signOut()).rejects.toThrow('Disk full');
+    expect(session.getState()).toMatchObject({ status: 'signedIn', accountId: ACCOUNT_A });
+
+    const server = mockFetch(reply(200, {}));
+    await pull(session);
+    expect(server.requests()).toEqual([pulledWith(first)]);
   });
 
   test('an expired session still stops syncing, and expires again after a restart', async () => {
@@ -370,7 +407,7 @@ describe('a request still running when the session changes', () => {
     const slow = delayed();
     const server = mockFetch(slow.response);
     const old = session.request('POST', '/v1/sync/push', { note: 'of account A' });
-    session.signOut();
+    await session.signOut();
     session.signIn(other);
     slow.answer(answer());
 
@@ -418,7 +455,7 @@ describe('a request still running when the session changes', () => {
     const slow = delayed();
     mockFetch(slow.response);
     const old = pull(session);
-    session.signOut();
+    await session.signOut();
     slow.answer(reply(200, {}));
     await expect(old).rejects.toThrow(SessionExpiredError);
     expect(session.getState().status).toBe('signedOut');
@@ -450,7 +487,7 @@ describe('a request still running when the session changes', () => {
     expect(storedText()).toContain(next.refreshToken);
   });
 
-  test('a refresh that finishes after the session expired does not revive it', async () => {
+  test('a refused retry does not disturb a refresh another request started', async () => {
     const session = signedIn();
     const retry = delayed();
     const refresh = delayed();
@@ -460,21 +497,19 @@ describe('a request still running when the session changes', () => {
       retry.response,
       signInAgain(),
       refresh.response,
+      reply(200, { cursor: 1 }),
     );
     const one = pull(session);
     await untilSent(server, 3);
     const two = pull(session);
     await untilSent(server, 5);
     retry.answer(signInAgain());
-    await expect(one).rejects.toThrow(SessionExpiredError);
+    await expect(one).rejects.toMatchObject({ status: 401 });
     refresh.answer(reply(200, third));
-    await expect(two).rejects.toThrow(SessionExpiredError);
+    expect(await two).toEqual({ cursor: 1 });
 
-    expect(session.getState().status).toBe('expired');
-    expect(createSession().getState().status).toBe('expired');
-    const after = mockFetch();
-    await expect(pull(session)).rejects.toThrow(SessionExpiredError);
-    expect(after.requests()).toEqual([]);
+    expect(session.getState().status).toBe('signedIn');
+    expect(storedText()).toContain(third.refreshToken);
   });
 });
 
@@ -524,4 +559,66 @@ test('any answer but a 426 shows the app version is accepted again', async () =>
   expect(session.getState().updateRequired).toBe(true);
   await expect(pull(session)).rejects.toMatchObject({ status: 500 });
   expect(session.getState().updateRequired).toBe(false);
+});
+
+describe('overlapping log ins and sign outs', () => {
+  const other = tokensFor(ACCOUNT_B, 'other');
+  const credentials = { email: 'a@example.com', password: 'correct horse' };
+  const LOG_IN = '/v1/auth/login';
+
+  test.each([
+    ['before', true],
+    ['after', false],
+  ])('the last log in wins when the earlier one is answered %s it', async (_, earlierFirst) => {
+    const session = createSession();
+    const a = delayed();
+    const b = delayed();
+    mockFetch(a.response, b.response);
+    const logInA = session.signInAt(LOG_IN, credentials);
+    const logInB = session.signInAt(LOG_IN, credentials);
+    const dropped = expect(logInA).rejects.toThrow(SessionExpiredError);
+    if (earlierFirst) {
+      a.answer(reply(200, first));
+      await dropped;
+      expect(session.getState().status).toBe('signedOut');
+      b.answer(reply(200, other));
+      await logInB;
+    } else {
+      b.answer(reply(200, other));
+      await logInB;
+      a.answer(reply(200, first));
+      await dropped;
+    }
+    expect(session.getState()).toMatchObject({ status: 'signedIn', accountId: ACCOUNT_B });
+    expect(storedText()).toContain(other.refreshToken);
+  });
+
+  test('signing out cancels a log in that is still waiting', async () => {
+    const session = createSession();
+    const slow = delayed();
+    mockFetch(slow.response);
+    const logIn = session.signInAt(LOG_IN, credentials);
+    await session.signOut();
+    slow.answer(reply(200, first));
+    await expect(logIn).rejects.toThrow(SessionExpiredError);
+    expect(session.getState().status).toBe('signedOut');
+  });
+
+  test('a log in waits for a sign out to finish, so its token is not deleted', async () => {
+    const session = signedIn();
+    let finishDelete!: () => void;
+    jest.mocked(SecureStore.deleteItemAsync).mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (finishDelete = resolve));
+      SecureStore.setItem('session', 'null');
+    });
+    const signOut = session.signOut();
+    await expect(pull(session)).rejects.toThrow(SessionExpiredError);
+    const server = mockFetch(reply(200, other));
+    const logIn = session.signInAt(LOG_IN, credentials);
+    await untilSent(server, 1);
+    finishDelete();
+    await Promise.all([signOut, logIn]);
+    expect(session.getState()).toMatchObject({ status: 'signedIn', accountId: ACCOUNT_B });
+    expect(storedText()).toContain(other.refreshToken);
+  });
 });

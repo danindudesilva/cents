@@ -1,4 +1,4 @@
-import { getItem, setItem } from 'expo-secure-store';
+import { deleteItemAsync, getItem, setItem } from 'expo-secure-store';
 
 import { ApiError, send, type Method } from '../api/http';
 
@@ -36,6 +36,9 @@ export function createSession() {
   let refreshing: Promise<string> | null = null;
   /** Goes up when a session starts or ends, so work started before that can tell. */
   let generation = 0;
+  /** Goes up on every log in, sign up and sign out, so only the last one counts. */
+  let attempts = 0;
+  let signingOut: Promise<void> = Promise.resolve();
   let state = stateOf(saved, false);
   const listeners = new Set<() => void>();
 
@@ -44,9 +47,8 @@ export function createSession() {
     listeners.forEach((listener) => listener());
   }
 
-  function replace(next: Saved | null, nextAccessToken: string | null): void {
-    // First, so that if it fails nothing has changed.
-    setItem(STORE_KEY, JSON.stringify(next));
+  /** Work from before this call no longer counts, and a new refresh won't wait for an old one. */
+  function begin(next: Saved | null, nextAccessToken: string | null): void {
     generation++;
     saved = next;
     accessToken = nextAccessToken;
@@ -54,32 +56,57 @@ export function createSession() {
     setState(stateOf(saved, state.updateRequired));
   }
 
+  /** Starts a session with tokens from the server. The app uses `signInAt`. */
   function signIn(tokens: Tokens): void {
-    const accountId = accountIdOf(tokens.accessToken);
-    replace({ accountId, refreshToken: tokens.refreshToken }, tokens.accessToken);
+    const next = { accountId: accountIdOf(tokens.accessToken), refreshToken: tokens.refreshToken };
+    // First, so that if it fails nothing has changed.
+    setItem(STORE_KEY, JSON.stringify(next));
+    begin(next, tokens.accessToken);
   }
 
-  /** Logs in or signs up at `path`. Throws ApiError or NetworkError if that fails. */
+  /**
+   * Logs in or signs up at `path`. Throws ApiError or NetworkError if that fails, or
+   * SessionExpiredError if the user has since tried again or signed out: the last action wins.
+   */
   async function signInAt(path: string, credentials: Credentials): Promise<void> {
-    signIn(await call<Tokens>('POST', path, { body: credentials }));
+    const attempt = ++attempts;
+    const tokens = await call<Tokens>('POST', path, { body: credentials });
+    // Otherwise a sign out still running could delete the new token.
+    await signingOut;
+    if (attempt !== attempts) {
+      throw new SessionExpiredError();
+    }
+    signIn(tokens);
   }
 
-  /** Forgets the session on this phone only. The account's local data stays (AC-SET-04). */
-  function signOut(): void {
-    replace(null, null);
-  }
-
-  function expire(): void {
-    generation++;
-    saved = saved && { ...saved, refreshToken: null };
-    accessToken = null;
-    refreshing = null;
+  /**
+   * Forgets the session on this phone only. The account's local data stays (AC-SET-04). If the token
+   * can't be deleted this throws and the user stays signed in: otherwise the session would come back
+   * after a restart.
+   */
+  async function signOut(): Promise<void> {
+    const before = { saved, accessToken };
+    attempts++;
+    begin(null, null);
+    // Not setItem, which doesn't report a failed write on Android.
+    const deleting = deleteItemAsync(STORE_KEY);
+    signingOut = deleting.catch(() => {});
     try {
-      setItem(STORE_KEY, JSON.stringify(saved));
+      await deleting;
+    } catch (error) {
+      begin(before.saved, before.accessToken);
+      throw error;
+    }
+  }
+
+  function expire(accountId: string): void {
+    const next = { accountId, refreshToken: null };
+    try {
+      setItem(STORE_KEY, JSON.stringify(next));
     } catch {
       // The old token stays stored. After a restart the server refuses it again.
     }
-    setState(stateOf(saved, state.updateRequired));
+    begin(next, null);
   }
 
   /**
@@ -108,11 +135,12 @@ export function createSession() {
       return checkCurrent(started, answer);
     } catch (error) {
       checkCurrent(started);
-      if (!isUnauthorized(error)) {
-        throw error;
+      // The token may have become too old while the app was paused. The next request refreshes, and only
+      // a refused refresh ends the session.
+      if (isUnauthorized(error) && accessToken === newToken) {
+        accessToken = null;
       }
-      expire();
-      throw new SessionExpiredError();
+      throw error;
     }
   }
 
@@ -153,7 +181,7 @@ export function createSession() {
       if (!isUnauthorized(error)) {
         throw error;
       }
-      expire();
+      expire(accountId);
       throw new SessionExpiredError();
     }
     checkCurrent(started);
