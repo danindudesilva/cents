@@ -53,3 +53,8 @@ export function formatMoney({ amountMinor }: Money): string {
   const rupees = String(amountMinor / MINOR_PER_RUPEE);
   return `Rs ${rupees.replace(/\B(?=(\d{3})+$)/g, ',')}`;
 }
+
+/** `12500`, for an amount the user can edit. Without commas, deleting a digit leaves a valid amount. */
+export function amountInput({ amountMinor }: Money): string {
+  return String(amountMinor / MINOR_PER_RUPEE);
+}

@@ -15,6 +15,20 @@ export function today(now: Date = new Date()): CalendarDate {
   return new Date(now.getTime() + COLOMBO_OFFSET_MS).toISOString().slice(0, 10);
 }
 
+export function previousDay(date: CalendarDate): CalendarDate {
+  const day = new Date(`${date}T00:00:00Z`);
+  day.setUTCDate(day.getUTCDate() - 1);
+  return day.toISOString().slice(0, 10);
+}
+
+const MONTH_NAMES = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+
+/** `25 Dec 2026`, whatever the phone's locale. */
+export function formatDate(date: CalendarDate): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return `${day} ${MONTH_NAMES[month - 1]} ${year}`;
+}
+
 export function monthOf(date: CalendarDate): Month {
   return date.slice(0, 7);
 }

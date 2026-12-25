@@ -1,6 +1,6 @@
-import type { CategoryCode } from './categories';
-import type { CalendarDate } from './dates';
-import { type Money, parseAmount } from './money';
+import { type CategoryCode, categoryLabel } from './categories';
+import { type CalendarDate, formatDate } from './dates';
+import { formatMoney, type Money, parseAmount } from './money';
 
 /** What the user entered on the Add / Edit expense screen. */
 export type ExpenseForm = {
@@ -53,4 +53,18 @@ export function validateExpense(
     throw new RangeError(`Note is longer than ${MAX_NOTE_LENGTH} characters`);
   }
   return { expense: { amount, category, date, note } };
+}
+
+/** E6: another phone changed the expense first. */
+export function changedElsewhere(expense: ExpenseDetails): string {
+  return `${nameOf(expense)} was changed on another device. Your change wasn't saved.`;
+}
+
+/** E7: another phone deleted the expense first. */
+export function deletedElsewhere(expense: ExpenseDetails): string {
+  return `${nameOf(expense)} was deleted on another device.`;
+}
+
+function nameOf({ amount, category, date }: ExpenseDetails): string {
+  return `'${categoryLabel(category)} ${formatMoney(amount)} on ${formatDate(date)}'`;
 }

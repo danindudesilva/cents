@@ -2,7 +2,14 @@ import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
 
 import type { ExpenseDetails } from '../domain/expense';
 import { expenseAmount } from '../domain/money';
-import { createExpense, deleteExpense, updateExpense } from './expenses';
+import { confirmChange, nextBatch } from './changeQueue';
+import {
+  checkUnchanged,
+  createExpense,
+  deleteExpense,
+  getExpense,
+  updateExpense,
+} from './expenses';
 import { migrate } from './migrations';
 
 const LUNCH: ExpenseDetails = {
@@ -101,4 +108,40 @@ test('an expense that is not there cannot be changed', () => {
   expect(() => updateExpense(db, 'missing', BUS)).toThrow('Expense not found');
   expect(() => deleteExpense(db, 'missing')).toThrow('Expense not found');
   expect(ops()).toEqual([]);
+});
+
+test('reads an expense as the form needs it', () => {
+  const id = createExpense(db, LUNCH);
+  createExpense(db, BUS);
+  expect(getExpense(db, id)).toEqual(LUNCH);
+  expect(getExpense(db, 'missing')).toBeNull();
+});
+
+describe('AC-EXP-10: checking an expense against what the form showed', () => {
+  test.each([
+    ['amount_minor', 130000],
+    ['category_code', 'TRANSPORT'],
+    ['expense_date', '2026-12-23'],
+    ['note', 'Dinner'],
+  ])('another phone changed its %s', (column, value) => {
+    addSynced('expense-1');
+    expect(checkUnchanged(db, 'expense-1', LUNCH)).toBe('unchanged');
+    // As a pull would.
+    db.runSync(`UPDATE expense SET version = 4, ${column} = ? WHERE id = 'expense-1'`, value);
+    expect(checkUnchanged(db, 'expense-1', LUNCH)).toBe('changed');
+  });
+
+  test('another phone deleted it', () => {
+    expect(checkUnchanged(db, 'expense-1', LUNCH)).toBe('deleted');
+  });
+
+  test('a confirmation of this phone’s own change does not count', () => {
+    const id = createExpense(db, LUNCH);
+    confirmChange(db, nextBatch(db)[0].changeId, 1);
+    expect(checkUnchanged(db, id, LUNCH)).toBe('unchanged');
+
+    updateExpense(db, id, BUS);
+    confirmChange(db, nextBatch(db)[0].changeId, 2);
+    expect(checkUnchanged(db, id, BUS)).toBe('unchanged');
+  });
 });
