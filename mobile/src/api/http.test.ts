@@ -69,3 +69,37 @@ test('a request with no answer after 30 seconds is a NetworkError', async () => 
     jest.useRealTimers();
   }
 });
+
+describe('the API address', () => {
+  const development = __DEV__;
+  const setDev = (value: boolean) => Object.assign(globalThis, { __DEV__: value });
+
+  afterEach(() => {
+    delete process.env.EXPO_PUBLIC_API_URL;
+    setDev(development);
+  });
+
+  async function addressUsed(): Promise<string> {
+    mockFetch(reply(200, {}));
+    await send('GET', '/v1/sync/pull');
+    return jest.mocked(global.fetch).mock.calls[0][0] as string;
+  }
+
+  test('is EXPO_PUBLIC_API_URL when set', async () => {
+    process.env.EXPO_PUBLIC_API_URL = 'https://api.example.com';
+    expect(await addressUsed()).toBe('https://api.example.com/v1/sync/pull');
+  });
+
+  test('is this computer in a development build', async () => {
+    expect(await addressUsed()).toBe('http://10.0.2.2:8080/v1/sync/pull');
+  });
+
+  test('has no default in a release build', async () => {
+    setDev(false);
+    const server = mockFetch();
+    expect(await failure(send('GET', '/v1/sync/pull'))).toMatchObject({
+      message: 'EXPO_PUBLIC_API_URL is not set',
+    });
+    expect(server.requests()).toEqual([]);
+  });
+});
