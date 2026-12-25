@@ -4,7 +4,7 @@ import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
 import type { useLogIn } from '../../api/auth';
 import type { CredentialErrors, CredentialsResult, SignUpForm } from '../../domain/credentials';
 import { errorMessage } from './errorMessage';
-import { ErrorText, FormField } from './FormField';
+import { ErrorText, FormField } from '../FormField';
 
 type Props = {
   /** The heading and the button. */
