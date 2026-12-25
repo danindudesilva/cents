@@ -1,7 +1,8 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import type { SQLiteDatabase } from 'expo-sqlite';
-import { Alert, ScrollView } from 'react-native';
+import { Alert, DeviceEventEmitter, ScrollView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import App from '../../../App';
 import { ACCOUNT_A, mockFetch, tokensFor } from '../../api/testFixtures';
@@ -214,6 +215,21 @@ describe('Add expense', () => {
     expect(fields.queryByRole('button', { name: 'Save' })).toBeNull();
   });
 
+  test('the space for the navigation bar goes while the keyboard is open', async () => {
+    const insets = jest.mocked(useSafeAreaInsets);
+    const original = insets.getMockImplementation();
+    const bottomInset = (bottom: number) =>
+      insets.mockReturnValue({ top: 0, right: 0, bottom, left: 0 });
+    // Android reports the keyboard's height as the navigation bar's while it is open.
+    bottomInset(300);
+    await act(() => DeviceEventEmitter.emit('keyboardDidShow'));
+    expect(screen.getByTestId('footer')).toHaveStyle({ paddingBottom: 8 });
+    bottomInset(48);
+    await act(() => DeviceEventEmitter.emit('keyboardDidHide'));
+    expect(screen.getByTestId('footer')).toHaveStyle({ paddingBottom: 56 });
+    insets.mockImplementation(original);
+  });
+
   test('a refused save scrolls to the first error', async () => {
     const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
     for (const [field, y] of [
@@ -306,6 +322,11 @@ describe('Edit expense', () => {
     expect(errors()).toEqual([AMOUNT_ERROR, DATE_ERROR]);
     expect(stored()).toEqual([BUS]);
     expect(queue()).toEqual([]);
+  });
+
+  test('Delete is beside Save, not among the fields', () => {
+    const footer = within(screen.getByTestId('footer'));
+    expect(footer.getAllByRole('button')).toEqual([button('Save'), button('Delete')]);
   });
 
   test('AC-EXP-09: deletes after I confirm', async () => {

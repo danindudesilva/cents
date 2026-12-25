@@ -1,7 +1,8 @@
 import { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
-import { type ComponentRef, useRef, useState } from 'react';
+import { type ComponentRef, useEffect, useRef, useState } from 'react';
 import {
   Alert,
+  Keyboard,
   type LayoutChangeEvent,
   Pressable,
   ScrollView,
@@ -53,7 +54,7 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
   );
   // The screen stays up while it closes, so a second tap would add the expense twice.
   const done = useRef(false);
-  const insets = useSafeAreaInsets();
+  const navigationBar = useNavigationBarSpace();
   const fields = useRef<ComponentRef<typeof ScrollView>>(null);
   /** How far down each field that can have an error is. */
   const positions = useRef({ amount: 0, category: 0, date: 0 });
@@ -224,25 +225,44 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
           />
           <Text style={styles.label}>{noteCounter(form.note)}</Text>
         </View>
-        {expenseId !== undefined && shown && (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => confirmDelete(expenseId, shown)}
-            style={styles.delete}
-          >
-            <Text style={styles.deleteText}>Delete</Text>
-          </Pressable>
-        )}
       </ScrollView>
       {/* Outside the scrolling fields, so it stays visible above the keyboard. */}
-      <View style={[styles.footer, { paddingBottom: 8 + insets.bottom }]}>
+      <View testID="footer" style={[styles.footer, { paddingBottom: 8 + navigationBar }]}>
         <ErrorText>{errors.form}</ErrorText>
-        <Pressable accessibilityRole="button" onPress={() => submit(save)} style={styles.save}>
-          <Text style={styles.saveText}>Save</Text>
-        </Pressable>
+        <View style={styles.actions}>
+          <Pressable accessibilityRole="button" onPress={() => submit(save)} style={styles.save}>
+            <Text style={styles.saveText}>Save</Text>
+          </Pressable>
+          {expenseId !== undefined && shown && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => confirmDelete(expenseId, shown)}
+              style={styles.delete}
+            >
+              <Text style={styles.deleteText}>Delete</Text>
+            </Pressable>
+          )}
+        </View>
       </View>
     </View>
   );
+}
+
+/**
+ * The space to leave for Android's navigation bar. None while the keyboard is open: it covers the bar,
+ * and Android then reports the keyboard's height as the bar's, which would count the keyboard twice.
+ */
+function useNavigationBarSpace(): number {
+  const { bottom } = useSafeAreaInsets();
+  const [keyboardOpen, setKeyboardOpen] = useState(() => Keyboard.isVisible());
+  useEffect(() => {
+    const listeners = [
+      Keyboard.addListener('keyboardDidShow', () => setKeyboardOpen(true)),
+      Keyboard.addListener('keyboardDidHide', () => setKeyboardOpen(false)),
+    ];
+    return () => listeners.forEach((listener) => listener.remove());
+  }, []);
+  return keyboardOpen ? 0 : bottom;
 }
 
 function toForm(expense: ExpenseDetails | null): ExpenseForm {
@@ -266,7 +286,9 @@ const styles = StyleSheet.create({
   // SPEC §7: touch targets are at least 48 dp. minHeight lets large text grow the button.
   date: { minHeight: 48, justifyContent: 'center' },
   dateText: { fontSize: 16, color: '#0b57d0' },
+  actions: { flexDirection: 'row', gap: 8 },
   save: {
+    flex: 1,
     minHeight: 48,
     padding: 12,
     borderRadius: 4,
@@ -275,6 +297,6 @@ const styles = StyleSheet.create({
     backgroundColor: '#0b57d0',
   },
   saveText: { fontSize: 16, color: '#ffffff' },
-  delete: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
+  delete: { minHeight: 48, paddingHorizontal: 16, alignItems: 'center', justifyContent: 'center' },
   deleteText: { fontSize: 16, color: '#b3261e' },
 });
