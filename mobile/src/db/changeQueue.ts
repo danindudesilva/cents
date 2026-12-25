@@ -136,7 +136,11 @@ export function dropChange(db: SQLiteDatabase, changeId: string): QueuedChange[]
 /**
  * The server refused the change itself (`rejected`), so its version of the record is unchanged. Removes
  * only this change; the next one for the record takes its place. Call it in the transaction that
- * restores the row, and leave the row alone if it still has a queued change.
+ * restores the row. Leave the row alone if a queued change is for that same row: for a budget, the
+ * same month, not just the same category.
+ *
+ * Not for a create rejected with ID_TAKEN when the server returns its copy: that create was applied
+ * and its key has expired, so confirm it with version 1.
  */
 export function rejectChange(db: SQLiteDatabase, changeId: string): void {
   const sent = findInFlight(db, changeId);
