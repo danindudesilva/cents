@@ -69,6 +69,8 @@ export function MonthScreen({ navigation }: RootStackScreenProps<'Month'>) {
             </View>
           </View>
         }
+        // Otherwise a new expense at the top scrolls the total out of view.
+        maintainVisibleContentPosition={{ disabled: true }}
         contentContainerStyle={styles.content}
       />
       <View style={[styles.footer, { paddingBottom: 8 + bottom }]}>
