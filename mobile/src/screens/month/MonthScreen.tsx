@@ -92,9 +92,11 @@ function Totals({ month, summary }: { month: Month; summary: MonthSummary }) {
       {summary.expenses.length === 0 && (
         <Text style={styles.empty}>No expenses in {formatMonth(month)}</Text>
       )}
-      {CATEGORIES.map(({ code, label }) => (
-        <AmountRow key={code} label={label} amount={summary.byCategory[code]} />
-      ))}
+      {CATEGORIES.filter(({ code }) => summary.byCategory[code].amountMinor > 0).map(
+        ({ code, label }) => (
+          <AmountRow key={code} label={label} amount={summary.byCategory[code]} />
+        ),
+      )}
     </View>
   );
 }

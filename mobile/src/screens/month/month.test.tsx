@@ -39,6 +39,10 @@ const expectHeading = async (name: string) =>
   expect(await screen.findByRole('header', { name })).toBeOnTheScreen();
 const expectAmount = (name: string, amount: string) =>
   expect(screen.getByLabelText(`${name}, ${amount}`)).toBeOnTheScreen();
+const categoryTotals = () =>
+  CATEGORIES.flatMap(({ label }) => screen.queryAllByLabelText(new RegExp(`^${label}, Rs `))).map(
+    (row) => row.props.accessibilityLabel,
+  );
 const rows = () =>
   screen.queryAllByRole('button', { name: /^Edit / }).map((row) => row.props.accessibilityLabel);
 
@@ -109,17 +113,14 @@ test('AC-MON-02: goes back to any earlier month, and forward only to the current
   expect(button('Next month')).toBeDisabled();
 });
 
-test('AC-MON-03: shows the month’s total and every category’s, with Rs 0 for no spending', async () => {
+test('AC-MON-03: shows the month’s total, and a total for only the categories with spending', async () => {
   createExpense(db, BUS);
   createExpense(db, expense({ amount: rupees(12_000), date: '2026-12-01' }));
   createExpense(db, expense({ amount: rupees(300), category: 'MEDICINE' }));
   createExpense(db, expense({ amount: rupees(7_000), date: '2026-11-30' }));
   await openApp();
   expectAmount('Total', 'Rs 12,800');
-  for (const { code, label } of CATEGORIES) {
-    const spent = { TRANSPORT: 'Rs 12,500', MEDICINE: 'Rs 300' }[code as string] ?? 'Rs 0';
-    expectAmount(label, spent);
-  }
+  expect(categoryTotals()).toEqual(['Transport, Rs 12,500', 'Medicine, Rs 300']);
 });
 
 test('AC-MON-04: unsynced creates, edits and deletes count in the totals', async () => {
@@ -140,6 +141,8 @@ test('AC-MON-05: a month with no expenses says so, and has a button to add one',
   expect(screen.queryByText(/^No expenses/)).toBeNull();
   await press('Previous month');
   expect(screen.getByText('No expenses in November 2026')).toBeOnTheScreen();
+  expectAmount('Total', 'Rs 0');
+  expect(categoryTotals()).toEqual([]);
   await press('Add expense');
   await expectHeading('Add expense');
 });
