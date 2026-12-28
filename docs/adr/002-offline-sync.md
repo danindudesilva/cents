@@ -63,10 +63,12 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
   transaction that removes it from the queue. Otherwise a kill before the notice would lose the change silently (§6).
   It stays there until the user has seen the notice (#45).
 - **When to sync** (same amendment): one pass at a time, and a trigger during a pass leads to one more after it.
-  Returning to the app counts as opening it, because Android often resumes an app instead of starting it. After a
-  failure the phone retries after 5 s, doubling to 5 min, and only while it has a connection. It doesn't retry after
-  a 426 or when the session has ended, because the user has to act first. No pass starts without a session, or
-  changes would be marked as sent and stop absorbing later edits.
+  Returning to the app counts as opening it, because Android often resumes an app instead of starting it. Internet
+  access coming back on the same network counts as the connection returning. After a failure the phone retries after
+  5 s, and each retry that fails doubles the wait, up to 5 min. The wait starts over when the connection returns, on
+  return to the app and on Sync now. It only retries while it has a connection, and not after a 426 or when the
+  session has ended, because the user has to act first. No pass starts unless the database's own account is signed
+  in: changes would be marked as sent and stop absorbing later edits, or go to another account.
 
 ## Consequences
 - Every outcome maps one-to-one to a user message: conflict → E6/E8, deleted → E7 or silent, rejected → E16.

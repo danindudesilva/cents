@@ -196,6 +196,33 @@ describe('a form open during a sync', () => {
     expect(getExpense(db, id)?.amount.amountMinor).toBe(90_000);
   });
 
+  test('E16: tapping Save without an edit says so too, and then closes the form', async () => {
+    const id = await openForm();
+    updateExpense(db, id, { ...BUS, date: TOO_LATE });
+    await openAppAt('2027-01-05T06:00:00Z');
+    await press(/^Edit Transport/);
+    await setOnline(true);
+    await press('Save');
+    expect(errors()).toEqual([
+      "Couldn't sync 'Transport Rs 500 on 5 Jan 2027'. It has been restored from the server.",
+    ]);
+    await press('Save');
+    expect(await screen.findByRole('header', { name: 'January 2027' })).toBeOnTheScreen();
+    expect(getExpense(db, id)).toEqual(BUS);
+  });
+
+  test('E6: tapping Save without an edit closes the form if another phone changed it', async () => {
+    const id = await openForm();
+    updateExpense(otherPhone, id, { ...BUS, note: 'theirs' });
+    await syncOther();
+    await openAppAt('2026-12-25T06:00:00Z');
+    await press(/^Edit Transport/);
+    await setOnline(true);
+    await press('Save');
+    expect(await screen.findByRole('header', { name: 'December 2026' })).toBeOnTheScreen();
+    expect(getExpense(db, id)?.note).toBe('theirs');
+  });
+
   test('E16: deleting it says so too, and keeps the server’s copy', async () => {
     const id = await openForm();
     updateExpense(db, id, { ...BUS, date: TOO_LATE });

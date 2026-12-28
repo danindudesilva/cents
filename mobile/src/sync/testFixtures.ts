@@ -11,7 +11,9 @@ import type { createFakeServer } from './fakeServer';
 export function mockConnection() {
   const listeners = new Set<NetInfoChangeHandler>();
   let isConnected: boolean | null = false;
-  const tell = (listener: NetInfoChangeHandler) => listener({ isConnected } as NetInfoState);
+  let isInternetReachable: boolean | null = false;
+  const tell = (listener: NetInfoChangeHandler) =>
+    listener({ isConnected, isInternetReachable } as NetInfoState);
   jest.mocked(NetInfo.addEventListener).mockImplementation((listener) => {
     listeners.add(listener);
     tell(listener);
@@ -19,8 +21,10 @@ export function mockConnection() {
   });
   return {
     listeners,
-    set(connected: boolean | null) {
+    /** `reachable`: whether the network leads to the internet. */
+    set(connected: boolean | null, reachable = connected) {
       isConnected = connected;
+      isInternetReachable = reachable;
       listeners.forEach(tell);
     },
   };

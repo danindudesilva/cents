@@ -32,7 +32,8 @@ export function createSyncEngine(
   /** Something asked for a sync while one was running, which may have been too late for it. */
   let again = false;
   let stopped = false;
-  let failures = 0;
+  /** Retries since the last success, or since something made another try worthwhile. */
+  let retries = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
 
   /** Only this account counts. Another one's session would send this account's data to it (AC-SET-06). */
@@ -76,7 +77,7 @@ export function createSyncEngine(
         setStatus('syncing');
         refusals.forEach((refusal) => refusalListeners.forEach((listener) => listener(refusal)));
       });
-      failures = 0;
+      retries = 0;
       setStatus('idle');
     } catch (error) {
       if (!stopped) {
@@ -93,8 +94,14 @@ export function createSyncEngine(
       setStatus('idle');
       return;
     }
-    retry = setTimeout(changed, Math.min(FIRST_RETRY_MS * 2 ** failures, MAX_RETRY_MS));
-    failures++;
+    retry = setTimeout(
+      () => {
+        // Only here: a sync that a saved change started must not make the wait longer.
+        retries++;
+        changed();
+      },
+      Math.min(FIRST_RETRY_MS * 2 ** retries, MAX_RETRY_MS),
+    );
     setStatus('failed');
   }
 
@@ -114,20 +121,30 @@ export function createSyncEngine(
     }
   }
 
+  /** Something may have ended the failures, so after another one the wait starts over. */
+  function resume(): void {
+    retries = 0;
+    changed();
+  }
+
   /** Starts syncing by itself, until the returned function is called. Call it once. */
   function start(): () => void {
     // Reports the current state first, so this also syncs when the app opens.
-    const stopConnection = NetInfo.addEventListener(({ isConnected }) => {
-      const before = connected;
-      // Null means it isn't known, so try.
+    let unreachable = false;
+    const stopConnection = NetInfo.addEventListener(({ isConnected, isInternetReachable }) => {
+      const reconnected = !connected || (unreachable && isInternetReachable === true);
+      // Null means it isn't known, so try. Also try without internet access, as that report can be wrong.
       connected = isConnected !== false;
-      if (!before) {
-        changed();
+      if (isInternetReachable !== null) {
+        unreachable = !isInternetReachable;
+      }
+      if (reconnected) {
+        resume();
       }
     });
     const appState = AppState.addEventListener('change', (next) => {
       if (next === 'active') {
-        changed();
+        resume();
       }
     });
     let wasSignedIn = isSignedIn();
@@ -150,7 +167,10 @@ export function createSyncEngine(
   return {
     start,
     changed,
-    syncNow: () => void syncNow(),
+    syncNow() {
+      retries = 0;
+      void syncNow();
+    },
     getState: () => state,
     /** Calls the listener when the status changes or data was saved, until the returned function is called. */
     subscribe(listener: () => void): () => void {

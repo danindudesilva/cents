@@ -99,6 +99,28 @@ describe('triggers', () => {
     expect(queued()).toBe(0);
   });
 
+  test('AC-EXP-06: so does the internet coming back on the same Wi-Fi', async () => {
+    await goOnline();
+    server.before = fail(new NetworkError('down'));
+    connection.set(true, false);
+    add();
+    // The phone's report can be wrong, so it still tries.
+    engine.changed();
+    await wait();
+    expect(server.requests).toHaveLength(1);
+    await wait(MINUTE);
+    server.requests.length = 0;
+
+    server.before = () => {};
+    // Not known yet, which happens in between.
+    connection.set(true, null);
+    await wait();
+    expect(server.requests).toEqual([]);
+    connection.set(true, true);
+    await wait();
+    expect(queued()).toBe(0);
+  });
+
   test('a change syncs at once while online, and waits while offline', async () => {
     add();
     engine.changed();
@@ -202,6 +224,50 @@ describe('AC-SET-03: a failed sync', () => {
     server.requests.length = 0;
     await wait(5 * SECOND);
     expect(server.requests).toHaveLength(1);
+  });
+
+  test('changes saved meanwhile are tried at once, and don’t make the wait longer', async () => {
+    server.before = fail(new NetworkError('down'));
+    await goOnline();
+    for (let i = 0; i < 6; i++) {
+      add();
+      engine.changed();
+      await wait();
+    }
+    expect(server.requests).toHaveLength(6);
+    await wait(5 * SECOND - 1);
+    expect(server.requests).toHaveLength(6);
+    await wait(1);
+    expect(server.requests).toHaveLength(7);
+  });
+
+  test.each([
+    [
+      'the connection comes back',
+      () => {
+        connection.set(false);
+        connection.set(true);
+      },
+    ],
+    [
+      'the internet comes back',
+      () => {
+        connection.set(true, false);
+        connection.set(true);
+      },
+    ],
+    ['I return to the app', () => appStateListeners.forEach((listener) => listener('active'))],
+    ['I tap Sync now', () => engine.syncNow()],
+  ])('the wait starts over at 5 s when %s', async (_, trigger) => {
+    server.before = fail(new NetworkError('down'));
+    await goOnline();
+    await wait(10 * MINUTE);
+    server.requests.length = 0;
+    trigger();
+    await wait();
+    expect(server.requests).toHaveLength(1);
+    await wait(5 * SECOND);
+    expect(server.requests).toHaveLength(2);
   });
 
   test('doesn’t retry while offline, but does on reconnect', async () => {

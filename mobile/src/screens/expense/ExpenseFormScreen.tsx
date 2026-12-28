@@ -143,11 +143,13 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
       createExpense(db, result.expense);
       return true;
     }
-    if (sameExpense(result.expense, shown)) {
+    const state = checkUnchanged(db, expenseId, shown);
+    // What the form shows is not saved any more if the server rejected it, so don't close as if it were.
+    const lost = rejected.current && state !== 'unchanged';
+    if (sameExpense(result.expense, shown) && !lost) {
       // Queuing it would raise the version, and another phone's real edit would then be rejected.
       return true;
     }
-    const state = checkUnchanged(db, expenseId, shown);
     if (state === 'deleted') {
       setDeleted(rejected.current ? notSynced(shown) : deletedElsewhere(shown));
       return false;
