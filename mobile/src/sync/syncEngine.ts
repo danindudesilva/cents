@@ -4,7 +4,7 @@ import { AppState } from 'react-native';
 
 import { ApiError } from '../api/http';
 import type { Refusal } from '../db/refusals';
-import { type Session, SessionExpiredError } from '../session/session';
+import type { Session } from '../session/session';
 import { syncOnce } from './syncOnce';
 
 const FIRST_RETRY_MS = 5_000;
@@ -21,6 +21,7 @@ export type SyncEngine = ReturnType<typeof createSyncEngine>;
 /** Decides when to sync one account's database (SPEC §5), one pass at a time. */
 export function createSyncEngine(
   db: SQLiteDatabase,
+  accountId: string,
   session: Pick<Session, 'request' | 'getState' | 'subscribe'>,
 ) {
   let state: SyncState = { status: 'idle' };
@@ -34,7 +35,11 @@ export function createSyncEngine(
   let failures = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
 
-  const isSignedIn = () => session.getState().status === 'signedIn';
+  /** Only this account counts. Another one's session would send this account's data to it (AC-SET-06). */
+  function isSignedIn(): boolean {
+    const current = session.getState();
+    return current.status === 'signedIn' && current.accountId === accountId;
+  }
 
   /** Always a new object, so that screens also read the database again when only the data changed. */
   function setStatus(status: SyncState['status']): void {
@@ -49,38 +54,41 @@ export function createSyncEngine(
       return;
     }
     running = true;
-    do {
-      again = false;
-      // Without a session, changes would be marked as sent, and later edits would not merge into them.
-      if (stopped || !isSignedIn()) {
-        break;
-      }
-      await runOnce();
-    } while (again);
-    running = false;
+    try {
+      do {
+        again = false;
+        // Without a session, changes would be marked as sent, and later edits would not merge into them.
+        if (stopped || !isSignedIn()) {
+          break;
+        }
+        await runOnce();
+      } while (again);
+    } finally {
+      running = false;
+    }
   }
 
   async function runOnce(): Promise<void> {
     clearTimeout(retry);
-    setStatus('syncing');
     try {
+      setStatus('syncing');
       await syncOnce(db, request, (refusals) => {
         setStatus('syncing');
         refusals.forEach((refusal) => refusalListeners.forEach((listener) => listener(refusal)));
       });
+      failures = 0;
+      setStatus('idle');
     } catch (error) {
       if (!stopped) {
         handle(error);
       }
-      return;
     }
-    failures = 0;
-    setStatus('idle');
   }
 
   function handle(error: unknown): void {
     const tooOld = error instanceof ApiError && error.status === 426;
-    if (tooOld || error instanceof SessionExpiredError) {
+    // Not every SessionExpiredError: the user may have signed in again during the sync.
+    if (tooOld || !isSignedIn()) {
       // Waits for the user to sign in or update the app (E9, E17). The queue stays.
       setStatus('idle');
       return;

@@ -38,7 +38,7 @@ beforeEach(() => {
   connection = mockConnection();
   session = createSession();
   session.signIn(tokensFor(ACCOUNT_A, 'first'));
-  engine = createSyncEngine(db, session);
+  engine = createSyncEngine(db, ACCOUNT_A, session);
   stop = engine.start();
 });
 
@@ -291,6 +291,21 @@ describe('AC-SET-06: leaving the account during a sync', () => {
     expect(server.requests).toHaveLength(1);
   });
 
+  test('signing in to another account after the session ended sends nothing to it', async () => {
+    add();
+    server.before = fail(new ApiError(401, undefined, []));
+    auth.refuseRefresh = true;
+    await goOnline();
+    server.before = () => {};
+    // As in the app, the engine is stopped only after the session has changed.
+    session.signIn(tokensFor(ACCOUNT_B, 'other'));
+    engine.changed();
+    engine.syncNow();
+    await wait(10 * MINUTE);
+    expect(server.requests).toEqual([]);
+    expect(queued()).toBe(1);
+  });
+
   test('stopping: a late answer never reaches the database, which is closed by then', async () => {
     await duringPush(() => stop());
     await wait(10 * MINUTE);
@@ -308,6 +323,37 @@ describe('AC-SET-06: leaving the account during a sync', () => {
     await wait(10 * MINUTE);
     expect(server.requests).toEqual([]);
   });
+});
+
+test('signing in again during a sync leads to another one', async () => {
+  add();
+  server.before = () => {
+    server.before = () => {};
+    session.signIn(tokensFor(ACCOUNT_A, 'again'));
+  };
+  connection.set(true);
+  await wait();
+  expect(status()).toBe('failed');
+  await wait(5 * SECOND);
+  expect(status()).toBe('idle');
+  expect(queued()).toBe(0);
+});
+
+test('a listener that throws doesn’t stop later syncs', async () => {
+  let throws = true;
+  engine.subscribe(() => {
+    if (throws) {
+      throws = false;
+      throw new Error('broken listener');
+    }
+  });
+  add();
+  connection.set(true);
+  await wait();
+  expect(status()).toBe('failed');
+  await wait(5 * SECOND);
+  expect(status()).toBe('idle');
+  expect(queued()).toBe(0);
 });
 
 describe('listeners', () => {
@@ -356,7 +402,7 @@ test('SPEC §7: 100 changes sync within 15 s at 1 Mbps and 300 ms latency', asyn
   // Opening the app also refreshes the session.
   session = createSession();
   stop();
-  engine = createSyncEngine(db, session);
+  engine = createSyncEngine(db, ACCOUNT_A, session);
   stop = engine.start();
 
   const instant = global.fetch;

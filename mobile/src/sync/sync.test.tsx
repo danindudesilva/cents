@@ -3,7 +3,8 @@ import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
 import { Alert } from 'react-native';
 
 import App from '../../App';
-import { ACCOUNT_A, tokensFor } from '../api/testFixtures';
+import { ApiError } from '../api/http';
+import { ACCOUNT_A, ACCOUNT_B, tokensFor } from '../api/testFixtures';
 import { openAccountDatabase } from '../db/database';
 import { createExpense, deleteExpense, getExpense, updateExpense } from '../db/expenses';
 import { migrate } from '../db/migrations';
@@ -30,6 +31,7 @@ let db: SQLiteDatabase;
 let otherPhone: SQLiteDatabase;
 let server: ReturnType<typeof createFakeServer>;
 let connection: ReturnType<typeof mockConnection>;
+let auth: ReturnType<typeof serveFetch>;
 
 const press = (name: string | RegExp) => fireEvent.press(screen.getByRole('button', { name }));
 const row = (name: RegExp) => screen.queryByRole('button', { name });
@@ -49,7 +51,7 @@ async function openAppAt(time: string) {
 beforeEach(() => {
   jest.useFakeTimers({ advanceTimers: true });
   server = createFakeServer();
-  serveFetch(server);
+  auth = serveFetch(server);
   connection = mockConnection();
   db = openAccountDatabase(ACCOUNT_A);
   db.execSync(`DELETE FROM expense; DELETE FROM change_queue; DELETE FROM refusal;
@@ -105,6 +107,28 @@ describe('the month view', () => {
     await setOnline(true);
     expect(row(/^Edit Transport Rs 500/)).toBeOnTheScreen();
   });
+});
+
+test('AC-SET-06: another account signing in after mine expired never gets my changes', async () => {
+  createExpense(db, BUS);
+  await openAppAt('2026-12-25T06:00:00Z');
+  server.before = () => {
+    throw new ApiError(401, undefined, []);
+  };
+  auth.refuseRefresh = true;
+  await setOnline(true);
+  expect(session.getState().status).toBe('expired');
+
+  server.before = () => {};
+  server.requests.length = 0;
+  await act(async () => {
+    session.signIn(tokensFor(ACCOUNT_B, 'other'));
+    await jest.advanceTimersByTimeAsync(0);
+  });
+  // Only the other account's own first pull.
+  expect(server.requests.map(({ path }) => path)).toEqual(['/v1/sync/pull']);
+  expect(server.liveExpenses()).toEqual([]);
+  expect(row(/^Edit Transport/)).toBeNull();
 });
 
 describe('a form open during a sync', () => {
@@ -170,6 +194,21 @@ describe('a form open during a sync', () => {
     // Saving again starts from the server's copy, so it is accepted.
     await saveAs('900');
     expect(getExpense(db, id)?.amount.amountMinor).toBe(90_000);
+  });
+
+  test('E16: deleting it says so too, and keeps the server’s copy', async () => {
+    const id = await openForm();
+    updateExpense(db, id, { ...BUS, date: TOO_LATE });
+    await openAppAt('2027-01-05T06:00:00Z');
+    await press(/^Edit Transport/);
+    await press('Delete');
+    await setOnline(true);
+    const buttons = alert.mock.lastCall![2]!;
+    await act(async () => buttons.find(({ text }) => text === 'Delete')!.onPress!());
+    expect(errors()).toEqual([
+      "Couldn't sync 'Transport Rs 500 on 5 Jan 2027'. It has been restored from the server.",
+    ]);
+    expect(getExpense(db, id)).toEqual(BUS);
   });
 
   test('E16: nor is my own new expense that the server rejected', async () => {

@@ -26,7 +26,8 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
   open. Saving would then send the new version and overwrite a change the user never saw. So before it saves or
   deletes, the form compares the stored fields with the ones it showed. If they differ, it saves nothing and shows
   E6. If the record is gone, an edit shows E7 and a delete counts as done. It does not compare versions, because
-  this phone's own confirmed changes raise them too. The budgets screen (#46) needs the same check,
+  this phone's own confirmed changes raise them too. If the server rejected this phone's own change meanwhile, the
+  form shows E16 instead (2026-12-28, #44). The budgets screen (#46) needs the same check,
   and #44 must test it with a real pull.
 - **Push is batched:** `POST /v1/sync/push` takes an ordered batch (≤ 1 change per record) with one outcome per
   change: `applied | duplicate | conflict | deleted | rejected`. The next batch waits for the previous one.

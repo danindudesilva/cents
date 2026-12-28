@@ -13,10 +13,12 @@ import { createSyncEngine, type SyncEngine, type SyncState } from './syncEngine'
 
 const SyncContext = createContext<SyncEngine | null>(null);
 
+type Props = { accountId: string; children: ReactNode };
+
 /** Syncs the account's database while its screens are shown. */
-export function SyncProvider({ children }: { children: ReactNode }) {
+export function SyncProvider({ accountId, children }: Props) {
   const db = useAccountDatabase();
-  const [engine] = useState(() => createSyncEngine(db, session));
+  const [engine] = useState(() => createSyncEngine(db, accountId, session));
   useEffect(() => engine.start(), [engine]);
   return <SyncContext value={engine}>{children}</SyncContext>;
 }

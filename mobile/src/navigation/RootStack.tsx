@@ -30,7 +30,7 @@ export function RootStack() {
   // An expired session still opens the month view, because local data stays usable (AC-AUTH-08).
   return (
     <AccountDatabaseProvider accountId={state.accountId}>
-      <SyncProvider>
+      <SyncProvider accountId={state.accountId}>
         <Stack.Navigator screenOptions={screenOptions}>
           <Stack.Screen name="Month" component={MonthScreen} />
           <Stack.Screen name="ExpenseForm" component={ExpenseFormScreen} />
