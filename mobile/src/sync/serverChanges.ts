@@ -9,6 +9,7 @@ import {
   rejectChange,
 } from '../db/changeQueue';
 import { type ExpenseCopy, getExpense, removeExpense, storeExpenseCopy } from '../db/expenses';
+import type { Refusal } from '../db/refusals';
 
 // Saves what the server answers in this phone's database (ADR-002). Call these in a transaction.
 
@@ -31,13 +32,6 @@ export type PullPage = {
   budgets: BudgetCopy[];
   cursor: number;
   hasMore: boolean;
-};
-
-/** A change the user made that the server refused, so the user has to hear of it. */
-export type Refusal = {
-  outcome: 'conflict' | 'deleted' | 'rejected';
-  /** The user's last change to the record: it can be later than the one refused. */
-  change: QueuedChange;
 };
 
 /** Settles a pushed change. Returns null if there is nothing to tell the user. */

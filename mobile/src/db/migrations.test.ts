@@ -30,7 +30,7 @@ describe('migrate', () => {
   test('brings a new database to the latest version', () => {
     migrate(db);
     expect(version()).toBe(MIGRATIONS.length);
-    expect(tables()).toEqual(['budget', 'change_queue', 'expense', 'sync_state']);
+    expect(tables()).toEqual(['budget', 'change_queue', 'expense', 'refusal', 'sync_state']);
   });
 
   test('runs only the missing migrations, in order, and keeps the data', () => {

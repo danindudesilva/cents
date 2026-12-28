@@ -1,20 +1,16 @@
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 import { nextBatch } from '../db/changeQueue';
+import { type Refusal, saveRefusal } from '../db/refusals';
 import type { Session } from '../session/session';
-import {
-  applyOutcome,
-  applyPage,
-  type Outcome,
-  type PullPage,
-  type Refusal,
-} from './serverChanges';
+import { applyOutcome, applyPage, type Outcome, type PullPage } from './serverChanges';
 
 /**
  * Pushes every queued change, then pulls what is new (ADR-002). Throws what `request` throws. What was
  * saved before that stays, and calling this again goes on from there.
  *
- * `onSaved` is called each time the database has changed, with what the server refused.
+ * `onSaved` is called each time the database has changed, with what the server just refused.
+ * Refusals are also saved, in case the app stops before it can show them.
  */
 export async function syncOnce(
   db: SQLiteDatabase,
@@ -37,6 +33,7 @@ export async function syncOnce(
         }
         const refusal = applyOutcome(db, change, outcome);
         if (refusal) {
+          saveRefusal(db, refusal);
           refusals.push(refusal);
         }
       }

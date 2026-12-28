@@ -58,6 +58,9 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
   months unless they have a queued change, and pulls again from the beginning, because the copy is only the latest
   month. A create rejected with `ID_TAKEN` and a server copy was applied earlier and its key has expired, so it
   counts as applied with version 1.
+- **Refusals** (same amendment): a refused change that the user has to hear of is saved in a `refusal` table, in the
+  transaction that removes it from the queue. Otherwise a kill before the notice would lose the change silently (§6).
+  It stays there until the user has seen the notice (#45).
 
 ## Consequences
 - Every outcome maps one-to-one to a user message: conflict → E6/E8, deleted → E7 or silent, rejected → E16.

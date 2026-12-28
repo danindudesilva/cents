@@ -10,10 +10,10 @@ import {
   updateExpense,
 } from '../db/expenses';
 import { migrate } from '../db/migrations';
+import { getRefusals, type Refusal } from '../db/refusals';
 import type { ExpenseDetails } from '../domain/expense';
 import { expenseAmount } from '../domain/money';
 import { createFakeServer, type SeenRequest } from './fakeServer';
-import type { Refusal } from './serverChanges';
 import { syncOnce } from './syncOnce';
 
 let server: ReturnType<typeof createFakeServer>;
@@ -277,6 +277,58 @@ describe('refused expense changes', () => {
     during('push', () => deleteExpense(a, id));
     expect(await sync(a)).toEqual([]);
     expect(queue(a)).toEqual([]);
+  });
+});
+
+describe('a refusal is kept until the user has seen it', () => {
+  /** Both phones edited the expense, and the server has the other phone's edit. */
+  async function staleEdit(): Promise<string> {
+    const id = await shared();
+    updateExpense(b, id, bus(5));
+    await sync(b);
+    updateExpense(a, id, bus(2));
+    return id;
+  }
+
+  test('even if the app stops before it can show it', async () => {
+    const id = await staleEdit();
+    const stop = () => {
+      throw new Error('stopped');
+    };
+    await expect(syncOnce(a, server.request, stop)).rejects.toThrow('stopped');
+    expect(getExpense(a, id)).toEqual(bus(5));
+    expect(await sync(a)).toEqual([]);
+    expect(getRefusals(a)).toEqual([
+      {
+        outcome: 'conflict',
+        change: {
+          changeId: expect.any(String),
+          entityType: 'expense',
+          op: 'update',
+          recordId: id,
+          baseVersion: 1,
+          payload: {
+            amountMinor: 200,
+            currency: 'LKR',
+            categoryCode: 'TRANSPORT',
+            date: '2026-12-24',
+            note: 'Bus',
+          },
+        },
+      },
+    ]);
+  });
+
+  test('but not if its batch was not saved, so the retry can’t report it twice', async () => {
+    await staleEdit();
+    createExpense(a, bus(3));
+    server.after = (_, answer) => answer.outcomes?.pop();
+    await expect(sync(a)).rejects.toThrow('no outcome');
+    expect(getRefusals(a)).toEqual([]);
+
+    server.after = () => {};
+    await sync(a);
+    expect(getRefusals(a)).toHaveLength(1);
   });
 });
 

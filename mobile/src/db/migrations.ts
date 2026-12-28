@@ -52,6 +52,14 @@ export const MIGRATIONS: readonly string[] = [
 
   INSERT INTO sync_state (id) VALUES (1);
   `,
+  `
+  -- Changes the server refused, until the user has seen the notice (ADR-002).
+  CREATE TABLE refusal (
+    id      INTEGER PRIMARY KEY,
+    outcome TEXT NOT NULL,
+    change  TEXT NOT NULL -- JSON of the queued change.
+  ) STRICT;
+  `,
 ];
 
 /** Brings the database up to date. `user_version` counts the migrations it has had. */
