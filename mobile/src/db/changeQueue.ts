@@ -91,30 +91,31 @@ export function nextBatch(db: SQLiteDatabase): QueuedChange[] {
   return inFlight(db).map(toChange);
 }
 
-/** The server applied the change (`applied` or `duplicate`), which produced `version`. */
+/**
+ * The server applied the change (`applied` or `duplicate`), which produced `version`. Call it in a
+ * transaction.
+ */
 export function confirmChange(db: SQLiteDatabase, changeId: string, version: number): void {
-  db.withTransactionSync(() => {
-    const sent = findInFlight(db, changeId);
-    db.runSync('DELETE FROM change_queue WHERE position = ?', sent.position);
-    if (sent.entityType === 'expense') {
-      db.runSync('UPDATE expense SET version = ? WHERE id = ?', version, sent.recordId);
-    } else {
-      db.runSync(
-        'UPDATE budget SET version = ? WHERE category_code = ? AND effective_month = ?',
-        version,
-        sent.recordId,
-        String(sent.payload?.effectiveMonth),
-      );
-    }
-    const [next] = entriesOf(db, sent);
-    if (next) {
-      db.runSync(
-        'UPDATE change_queue SET base_version = ? WHERE position = ?',
-        version,
-        next.position,
-      );
-    }
-  });
+  const sent = findInFlight(db, changeId);
+  db.runSync('DELETE FROM change_queue WHERE position = ?', sent.position);
+  if (sent.entityType === 'expense') {
+    db.runSync('UPDATE expense SET version = ? WHERE id = ?', version, sent.recordId);
+  } else {
+    db.runSync(
+      'UPDATE budget SET version = ? WHERE category_code = ? AND effective_month = ?',
+      version,
+      sent.recordId,
+      String(sent.payload?.effectiveMonth),
+    );
+  }
+  const [next] = entriesOf(db, sent);
+  if (next) {
+    db.runSync(
+      'UPDATE change_queue SET base_version = ? WHERE position = ?',
+      version,
+      next.position,
+    );
+  }
 }
 
 /**
@@ -159,6 +160,18 @@ export function rejectChange(db: SQLiteDatabase, changeId: string): void {
     sent.op === 'create' ? 'create' : next.op,
     sent.baseVersion,
     next.position,
+  );
+}
+
+/** Whether the server has yet to settle a change to this row. A budget has a row for each month. */
+export function hasQueuedChange(
+  db: SQLiteDatabase,
+  entityType: NewChange['entityType'],
+  recordId: string,
+  effectiveMonth?: string,
+): boolean {
+  return entriesOf(db, { entityType, recordId }).some(
+    ({ payload }) => payload?.effectiveMonth === effectiveMonth,
   );
 }
 

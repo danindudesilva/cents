@@ -1,7 +1,7 @@
 # ADR-002: Offline sync
 
 Status: Accepted · 2026-12-20 · Amended 2026-12-23 (push outcomes and repeats, #33) · Amended 2026-12-24 (pull pages, #34)
-· Amended 2026-12-25 (follow-ups, #39; open forms, #42)
+· Amended 2026-12-25 (follow-ups, #39; open forms, #42) · Amended 2026-12-28 (applying answers, #44)
 
 ## Context
 Expenses and budgets are created, edited and deleted offline, then synced (AC-EXP-06). Retries must never
@@ -52,6 +52,12 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
   and pulls again while `hasMore` is true. Without a cursor, pull starts from the beginning. A malformed or
   negative cursor is a 400. A cleared budget is a row with a null amount, so it needs no other tombstone. The server
   reads both types from one snapshot, or a push between the two reads could move the cursor past an unseen row.
+- **Applying answers** (amendment, 2026-12-28, #44): the outcomes of a batch are saved in one transaction. A pull skips
+  a row that has a queued change, because pushing that change settles the row: it is applied, or the outcome brings
+  the server copy. After a refused budget change the phone stores the server copy, deletes the category's other
+  months unless they have a queued change, and pulls again from the beginning, because the copy is only the latest
+  month. A create rejected with `ID_TAKEN` and a server copy was applied earlier and its key has expired, so it
+  counts as applied with version 1.
 
 ## Consequences
 - Every outcome maps one-to-one to a user message: conflict → E6/E8, deleted → E7 or silent, rejected → E16.
