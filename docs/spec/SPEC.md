@@ -37,7 +37,7 @@ category, translations other than English.
 |---|---|
 | Sign up | Email, password, confirm password. |
 | Log in | Email and password. Shows lockout and session-expired messages. |
-| Month view (home) | Month picker, month total, a row per category (spent / budget / warning state) and an expense list (newest date first). Unsynced expenses carry a "not synced" marker. "+" button. |
+| Month view (home) | Month picker, month total, a row per category with spending (spent / budget / warning state) and an expense list (newest date first). Unsynced expenses carry a "not synced" marker. "+" button. |
 | Add / Edit expense | Amount, category, date (defaults to today), note. Save. Delete (edit only). |
 | Budgets | One row per category with its current budget (blank = none). |
 | Settings | Account email, sync status, Sync now, Change password, Delete account, Log out. |
@@ -129,7 +129,7 @@ stays fully usable offline. After the same account signs in, queued changes sync
 - **AC-MON-02:** Given the month view, when I go back, then I can browse any earlier month. Going
   forward stops at the current month.
 - **AC-MON-03:** Given expenses in a month, when I view that month, then the month total equals the sum of its expenses, each
-  category total equals the sum of that category's expenses, and categories with no spending show Rs 0.
+  category total equals the sum of that category's expenses, and categories with no spending are not listed.
 - **AC-MON-04:** Given unsynced expenses, when I view their month, then they are included in all totals and warnings.
 - **AC-MON-05:** Given a month with no expenses, when I view it, then I see "No expenses in <Month YYYY>" and a button to add one.
 - **AC-MON-06:** Given the app stays open across midnight on the last day of a month (Asia/Colombo), when

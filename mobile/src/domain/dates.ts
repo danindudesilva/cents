@@ -9,10 +9,16 @@ export type MonthRange = { start: CalendarDate; endExclusive: CalendarDate };
 
 // Asia/Colombo is UTC+05:30 with no daylight saving (SPEC §5).
 const COLOMBO_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 /** Today in Asia/Colombo, whatever the phone's time zone. */
 export function today(now: Date = new Date()): CalendarDate {
   return new Date(now.getTime() + COLOMBO_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/** Milliseconds until the next midnight in Asia/Colombo. */
+export function untilTomorrow(now: Date = new Date()): number {
+  return DAY_MS - ((now.getTime() + COLOMBO_OFFSET_MS) % DAY_MS);
 }
 
 export function previousDay(date: CalendarDate): CalendarDate {

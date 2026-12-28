@@ -6,28 +6,8 @@ import App from '../../../App';
 import { ACCOUNT_A, mockFetch, problem, reply, tokensFor, updateApp } from '../../api/testFixtures';
 import { openAccountDatabase } from '../../db/database';
 import { createExpense } from '../../db/expenses';
+import { formatMonth, monthOf, today } from '../../domain/dates';
 import { session } from '../../session/session';
-
-// The real month view, plus the notes in the open database, which it doesn't show until #43.
-jest.mock('../MonthScreen', () => {
-  const { Text } = jest.requireActual('react-native');
-  const { MonthScreen } = jest.requireActual('../MonthScreen');
-  const { useAccountDatabase } = jest.requireActual<typeof import('../../db/AccountDatabase')>(
-    '../../db/AccountDatabase',
-  );
-  function MonthWithNotes(props: object) {
-    const rows = useAccountDatabase().getAllSync<{ note: string }>('SELECT note FROM expense');
-    return (
-      <>
-        <MonthScreen {...props} />
-        {rows.map(({ note }) => (
-          <Text key={note}>{note}</Text>
-        ))}
-      </>
-    );
-  }
-  return { MonthScreen: MonthWithNotes };
-});
 
 const EMAIL = 'a@example.com';
 const PASSWORD = 'correct horse';
@@ -52,6 +32,7 @@ const type = (label: string, text: string) =>
   fireEvent.changeText(screen.getByLabelText(label), text);
 const expectHeading = async (name: string) =>
   expect(await screen.findByRole('header', { name })).toBeOnTheScreen();
+const expectMonthView = () => expectHeading(formatMonth(monthOf(today())));
 
 async function openLogIn() {
   await render(<App />);
@@ -95,7 +76,7 @@ describe('Sign up', () => {
   test('AC-AUTH-01: creates the account and lands on the month view, signed in', async () => {
     const server = mockFetch(reply(201, tokens));
     await signUp({ email: ` ${EMAIL} ` });
-    await expectHeading('Month');
+    await expectMonthView();
     expect(server.requests()).toEqual([
       { path: '/v1/auth/signup', body: { email: EMAIL, password: PASSWORD } },
     ]);
@@ -158,7 +139,7 @@ describe('Sign up', () => {
       onClick({});
       onClick({});
     });
-    await expectHeading('Month');
+    await expectMonthView();
     expect(server.requests()).toHaveLength(1);
   });
 });
@@ -171,14 +152,14 @@ describe('Log in', () => {
     createExpense(db, {
       amount: { amountMinor: 50_000, currency: 'LKR' },
       category: 'TRANSPORT',
-      date: '2026-12-24',
+      date: today(),
       note: 'Bus to Kandy',
     });
     db.closeSync();
 
     const server = mockFetch(reply(200, tokens));
     await logIn();
-    await expectHeading('Month');
+    await expectMonthView();
     expect(screen.getByText('Bus to Kandy')).toBeOnTheScreen();
     expect(server.requests()).toEqual([
       { path: '/v1/auth/login', body: { email: EMAIL, password: PASSWORD } },
@@ -203,7 +184,7 @@ describe('Log in', () => {
       expect(screen.queryByText(WRONG)).toBeNull();
     }
     await logIn();
-    await expectHeading('Month');
+    await expectMonthView();
   });
 
   test('asks for missing fields without calling the server', async () => {
