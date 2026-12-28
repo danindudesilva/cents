@@ -5,7 +5,7 @@ import type { CategoryCode } from '../domain/categories';
 import type { CalendarDate } from '../domain/dates';
 import { type ExpenseDetails, sameExpense } from '../domain/expense';
 import { expenseAmount } from '../domain/money';
-import { enqueue } from './changeQueue';
+import { enqueue, hasQueuedChange } from './changeQueue';
 
 export type ExpenseRow = {
   category_code: CategoryCode;
@@ -13,6 +13,18 @@ export type ExpenseRow = {
   currency: string;
   expense_date: CalendarDate;
   note: string;
+};
+
+/** An expense as the server sends it. A deleted one has `deleted` set, and an empty note. */
+export type ExpenseCopy = {
+  id: string;
+  amountMinor: number;
+  currency: string;
+  categoryCode: string;
+  date: string;
+  note: string;
+  version: number;
+  deleted: boolean;
 };
 
 /** Null if it was deleted. */
@@ -106,9 +118,40 @@ export function updateExpense(db: SQLiteDatabase, id: string, expense: ExpenseDe
 export function deleteExpense(db: SQLiteDatabase, id: string): void {
   db.withTransactionSync(() => {
     const baseVersion = versionOf(db, id);
-    db.runSync('DELETE FROM expense WHERE id = ?', id);
+    removeExpense(db, id);
     enqueue(db, { entityType: 'expense', op: 'delete', recordId: id, baseVersion, payload: null });
   });
+}
+
+/** Saves the server's copy, unless a queued change is still to settle the row (ADR-002). */
+export function storeExpenseCopy(db: SQLiteDatabase, copy: ExpenseCopy): void {
+  if (hasQueuedChange(db, 'expense', copy.id)) {
+    return;
+  }
+  if (copy.deleted) {
+    removeExpense(db, copy.id);
+    return;
+  }
+  db.runSync(
+    `INSERT INTO expense (id, category_code, amount_minor, currency, expense_date, note, version)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET
+       category_code = excluded.category_code, amount_minor = excluded.amount_minor,
+       currency = excluded.currency, expense_date = excluded.expense_date,
+       note = excluded.note, version = excluded.version`,
+    copy.id,
+    copy.categoryCode,
+    copy.amountMinor,
+    copy.currency,
+    copy.date,
+    copy.note,
+    copy.version,
+  );
+}
+
+/** Removes only the row, without queuing a delete. */
+export function removeExpense(db: SQLiteDatabase, id: string): void {
+  db.runSync('DELETE FROM expense WHERE id = ?', id);
 }
 
 function versionOf(db: SQLiteDatabase, id: string): number | null {
