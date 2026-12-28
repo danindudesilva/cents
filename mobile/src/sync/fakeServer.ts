@@ -1,6 +1,8 @@
-import type { Method } from '../api/http';
+import { ApiError, type Method } from '../api/http';
+import type { BudgetCopy } from '../db/budgets';
 import type { NewChange, QueuedChange } from '../db/changeQueue';
-import type { BudgetCopy, ExpenseCopy, Outcome, PullPage } from './serverChanges';
+import type { ExpenseCopy } from '../db/expenses';
+import type { Outcome, PullPage } from './serverChanges';
 
 /** The server rejects a later date. The real one compares with tomorrow in Colombo (ADR-004). */
 export const LAST_VALID_DATE = '2026-12-31';
@@ -74,12 +76,24 @@ export function createFakeServer({ pageSize = 500 } = {}) {
     return { outcome: 'applied', version: version + 1 };
   }
 
+  function pushAll(changes: QueuedChange[]): Outcome[] {
+    const records = new Set(changes.map((change) => `${change.entityType} ${change.recordId}`));
+    if (changes.length > 100 || records.size < changes.length) {
+      throw new ApiError(400, undefined, []);
+    }
+    return changes.map(push);
+  }
+
   function push(change: QueuedChange): Outcome {
     const sent = JSON.stringify(change);
     const stored = results.get(change.changeId);
     let result: Result;
     if (!stored) {
-      result = change.entityType === 'expense' ? applyExpense(change) : applyBudget(change);
+      if (change.op !== 'create' && change.baseVersion === null) {
+        result = { outcome: 'rejected', reason: 'INVALID_CHANGE' };
+      } else {
+        result = change.entityType === 'expense' ? applyExpense(change) : applyBudget(change);
+      }
       results.set(change.changeId, { sent, result });
     } else if (stored.sent !== sent) {
       result = { outcome: 'rejected', reason: 'CHANGE_ID_REUSED' };
@@ -126,7 +140,7 @@ export function createFakeServer({ pageSize = 500 } = {}) {
       const answer = JSON.parse(
         JSON.stringify(
           url.pathname === '/v1/sync/push'
-            ? { outcomes: request.body!.changes.map(push) }
+            ? { outcomes: pushAll(request.body!.changes) }
             : pull(Number(url.searchParams.get('cursor') ?? 0)),
         ),
       );
