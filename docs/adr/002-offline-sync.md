@@ -61,6 +61,11 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
 - **Refusals** (same amendment): a refused change that the user has to hear of is saved in a `refusal` table, in the
   transaction that removes it from the queue. Otherwise a kill before the notice would lose the change silently (§6).
   It stays there until the user has seen the notice (#45).
+- **When to sync** (same amendment): one pass at a time, and a trigger during a pass leads to one more after it.
+  Returning to the app counts as opening it, because Android often resumes an app instead of starting it. After a
+  failure the phone retries after 5 s, doubling to 5 min, and only while it has a connection. It doesn't retry after
+  a 426 or when the session has ended, because the user has to act first. No pass starts without a session, or
+  changes would be marked as sent and stop absorbing later edits.
 
 ## Consequences
 - Every outcome maps one-to-one to a user message: conflict → E6/E8, deleted → E7 or silent, rejected → E16.

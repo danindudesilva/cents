@@ -75,6 +75,16 @@ export function deletedElsewhere(expense: ExpenseDetails): string {
   return `${nameOf(expense)} was deleted on another device.`;
 }
 
+/** E16: the server refused this phone's change, and its copy is back. */
+export function restoredFromServer(expense: ExpenseDetails): string {
+  return `${notSynced(expense)} It has been restored from the server.`;
+}
+
+/** E16 for an expense that the server doesn't have, so nothing could be restored. */
+export function notSynced(expense: ExpenseDetails): string {
+  return `Couldn't sync ${nameOf(expense)}.`;
+}
+
 function nameOf({ amount, category, date }: ExpenseDetails): string {
   return `'${categoryLabel(category)} ${formatMoney(amount)} on ${formatDate(date)}'`;
 }

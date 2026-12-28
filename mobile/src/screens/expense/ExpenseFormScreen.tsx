@@ -31,11 +31,14 @@ import {
   type ExpenseForm,
   MAX_NOTE_LENGTH,
   noteCounter,
+  notSynced,
+  restoredFromServer,
   sameExpense,
   validateExpense,
 } from '../../domain/expense';
 import { amountInput } from '../../domain/money';
 import type { RootStackScreenProps } from '../../navigation/types';
+import { useSync } from '../../sync/SyncProvider';
 import { ErrorText, FormField } from '../FormField';
 import { Choice } from './Choice';
 
@@ -51,6 +54,7 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
   // Kept from the first render: a quick second tap in the list changes the open form's params.
   const [expenseId] = useState(route.params.expenseId);
   const db = useAccountDatabase();
+  const sync = useSync();
   /** The saved expense that the form was filled from. Null when adding. */
   const [shown, setShown] = useState(() =>
     expenseId === undefined ? null : getExpense(db, expenseId),
@@ -64,6 +68,8 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
   );
   // The screen stays up while it closes, so a second tap would add the expense twice.
   const done = useRef(false);
+  /** The server rejected this phone's change since the form was filled, so a difference is not another phone's. */
+  const rejected = useRef(false);
   const navigationBar = useNavigationBarSpace();
   const fields = useRef<ComponentRef<typeof ScrollView>>(null);
   /** How far down each field that can have an error is. */
@@ -84,6 +90,16 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
     });
     return () => listener.remove();
   }, [now]);
+
+  useEffect(
+    () =>
+      sync.onRefused(({ outcome, change }) => {
+        if (outcome === 'rejected' && change.recordId === expenseId) {
+          rejected.current = true;
+        }
+      }),
+    [sync, expenseId],
+  );
 
   function chooseDay(day: 'today' | 'yesterday') {
     const current = today();
@@ -111,6 +127,7 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
     }
     done.current = true;
     navigation.goBack();
+    sync.changed();
   }
 
   function save(): boolean {
@@ -132,7 +149,7 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
     }
     const state = checkUnchanged(db, expenseId, shown);
     if (state === 'deleted') {
-      setDeleted(deletedElsewhere(shown));
+      setDeleted(rejected.current ? notSynced(shown) : deletedElsewhere(shown));
       return false;
     }
     if (state === 'changed') {
@@ -156,12 +173,13 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
     return true;
   }
 
-  /** Another phone changed the expense while the form was open, so start again from its copy. */
+  /** The expense changed while the form was open, so start again from the server's copy. */
   function showTheirs(id: string, mine: ExpenseDetails) {
     const theirs = getExpense(db, id);
     setShown(theirs);
     setForm(toForm(theirs));
-    setErrors({ form: changedElsewhere(mine) });
+    setErrors({ form: rejected.current ? restoredFromServer(mine) : changedElsewhere(mine) });
+    rejected.current = false;
   }
 
   function confirmDelete(id: string, expense: ExpenseDetails) {

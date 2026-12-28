@@ -8,6 +8,7 @@ import { ExpenseFormScreen } from '../screens/expense/ExpenseFormScreen';
 import { MonthScreen } from '../screens/month/MonthScreen';
 import { SettingsScreen } from '../screens/SettingsScreen';
 import { useSession } from '../session/useSession';
+import { SyncProvider } from '../sync/SyncProvider';
 import type { RootStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -29,12 +30,14 @@ export function RootStack() {
   // An expired session still opens the month view, because local data stays usable (AC-AUTH-08).
   return (
     <AccountDatabaseProvider accountId={state.accountId}>
-      <Stack.Navigator screenOptions={screenOptions}>
-        <Stack.Screen name="Month" component={MonthScreen} />
-        <Stack.Screen name="ExpenseForm" component={ExpenseFormScreen} />
-        <Stack.Screen name="Budgets" component={BudgetsScreen} />
-        <Stack.Screen name="Settings" component={SettingsScreen} />
-      </Stack.Navigator>
+      <SyncProvider>
+        <Stack.Navigator screenOptions={screenOptions}>
+          <Stack.Screen name="Month" component={MonthScreen} />
+          <Stack.Screen name="ExpenseForm" component={ExpenseFormScreen} />
+          <Stack.Screen name="Budgets" component={BudgetsScreen} />
+          <Stack.Screen name="Settings" component={SettingsScreen} />
+        </Stack.Navigator>
+      </SyncProvider>
     </AccountDatabaseProvider>
   );
 }

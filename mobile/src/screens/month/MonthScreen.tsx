@@ -17,6 +17,7 @@ import {
 } from '../../domain/dates';
 import { formatMoney, type Money } from '../../domain/money';
 import type { RootStackScreenProps } from '../../navigation/types';
+import { useSyncState } from '../../sync/SyncProvider';
 import { useToday } from './useToday';
 
 /** Home: where the money went in one month, read from this phone's database. */
@@ -24,6 +25,8 @@ export function MonthScreen({ navigation }: RootStackScreenProps<'Month'>) {
   const db = useAccountDatabase();
   // Renders again, and so reads again, on return from the form.
   useIsFocused();
+  // The same after a sync, for new data and the "Not synced" markers.
+  useSyncState();
   const currentMonth = monthOf(useToday());
   /** Null follows the current month, so it moves on at midnight. */
   const [earlierMonth, setEarlierMonth] = useState<Month | null>(null);
