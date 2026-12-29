@@ -26,7 +26,8 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
   open. Saving would then send the new version and overwrite a change the user never saw. So before it saves or
   deletes, the form compares the stored fields with the ones it showed. If they differ, it saves nothing and shows
   E6. If the record is gone, an edit shows E7 and a delete counts as done. It does not compare versions, because
-  this phone's own confirmed changes raise them too. The budgets screen (#46) needs the same check,
+  this phone's own confirmed changes raise them too. If the server rejected this phone's own change meanwhile, the
+  form shows E16 instead (2026-12-28, #44). The budgets screen (#46) needs the same check,
   and #44 must test it with a real pull.
 - **Push is batched:** `POST /v1/sync/push` takes an ordered batch (≤ 1 change per record) with one outcome per
   change: `applied | duplicate | conflict | deleted | rejected`. The next batch waits for the previous one.
@@ -61,6 +62,13 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
 - **Refusals** (same amendment): a refused change that the user has to hear of is saved in a `refusal` table, in the
   transaction that removes it from the queue. Otherwise a kill before the notice would lose the change silently (§6).
   It stays there until the user has seen the notice (#45).
+- **When to sync** (same amendment): one pass at a time, and a trigger during a pass leads to one more after it.
+  Returning to the app counts as opening it, because Android often resumes an app instead of starting it. Internet
+  access coming back on the same network counts as the connection returning. After a failure the phone retries after
+  5 s, and each retry that fails doubles the wait, up to 5 min. The wait starts over when the connection returns, on
+  return to the app and on Sync now. It only retries while it has a connection, and not after a 426 or when the
+  session has ended, because the user has to act first. No pass starts unless the database's own account is signed
+  in: changes would be marked as sent and stop absorbing later edits, or go to another account.
 
 ## Consequences
 - Every outcome maps one-to-one to a user message: conflict → E6/E8, deleted → E7 or silent, rejected → E16.
