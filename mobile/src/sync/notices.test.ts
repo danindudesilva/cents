@@ -104,9 +104,20 @@ describe('an expense', () => {
     expect(notice()).toEqual({ text, editAgain });
   });
 
+  test('E16: a rejected delete is named by the copy that came back', () => {
+    restore();
+    refuse('rejected', { op: 'delete', payload: null });
+    const text =
+      "Couldn't sync 'Transport Rs 700 on 24 Dec 2026'. It has been restored from the server.";
+    expect(notice()).toEqual({ text, editAgain });
+  });
+
   test('E16: a rejected new expense can be added again as I entered it', () => {
     refuse('rejected', { op: 'create', baseVersion: null });
-    expect(notice()).toEqual({ text: `Couldn't sync ${NAME}.`, editAgain: { draft: DRAFT } });
+    expect(notice()).toEqual({
+      text: `Couldn't sync ${NAME}.`,
+      editAgain: { draft: DRAFT, refusalId: nextNotice(db)!.id },
+    });
   });
 });
 

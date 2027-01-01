@@ -17,7 +17,7 @@ export type Notice = {
   id: number;
   text: string;
   /** What to open the expense form with: the expense as it is now, or one to add again. */
-  editAgain?: { expenseId: string } | { draft: ExpenseDetails };
+  editAgain?: { expenseId: string } | { draft: ExpenseDetails; refusalId: number };
 };
 
 /** The notice for the oldest refusal that the user has not seen. */
@@ -45,7 +45,7 @@ function budgetNotice({ outcome, change }: SavedRefusal): Omit<Notice, 'id'> {
 
 function expenseNotice(
   db: SQLiteDatabase,
-  { outcome, change }: SavedRefusal,
+  { id, outcome, change }: SavedRefusal,
 ): Omit<Notice, 'id'> | null {
   const current = getExpense(db, change.recordId);
   // A delete has no details, so it is named by the copy that came back.
@@ -63,5 +63,5 @@ function expenseNotice(
   }
   return current
     ? { text: restoredFromServer(mine), editAgain }
-    : { text: notSynced(mine), editAgain: { draft: mine } };
+    : { text: notSynced(mine), editAgain: { draft: mine, refusalId: id } };
 }

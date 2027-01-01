@@ -268,6 +268,39 @@ describe('a form open during a sync', () => {
     expect(getRefusals(db)).toEqual([]);
   });
 
+  test('AC-EXP-11: nor is a delete on another phone that the form has told me of', async () => {
+    const id = await shared();
+    deleteExpense(otherPhone, id);
+    await syncOther();
+    updateExpense(db, id, { ...BUS, note: 'mine' });
+    await openAppAt('2026-12-25T06:00:00Z');
+    await press(/^Edit Transport/);
+    await setOnline(true);
+    expect(getRefusals(db)).toHaveLength(1);
+    await saveAs('900');
+    expect(errors()).toEqual([DELETED]);
+    expect(getRefusals(db)).toEqual([]);
+  });
+
+  test('a notice from before the form was opened stays', async () => {
+    const id = await shared();
+    updateExpense(otherPhone, id, { ...BUS, note: 'theirs' });
+    await syncOther();
+    updateExpense(db, id, { ...BUS, note: 'mine' });
+    await openAppAt('2026-12-25T06:00:00Z');
+    await setOnline(true);
+    expect(getRefusals(db)).toHaveLength(1);
+
+    await press(/^Edit Transport/);
+    updateExpense(otherPhone, id, { ...BUS, note: 'theirs again' });
+    await syncOther();
+    await setOnline(false);
+    await setOnline(true);
+    await saveAs('900');
+    expect(errors()).toEqual([CHANGED]);
+    expect(getRefusals(db)).toHaveLength(1);
+  });
+
   test('AC-EXP-12: nor is a delete on another phone, if I then delete it here too', async () => {
     const id = await shared();
     deleteExpense(otherPhone, id);
@@ -383,6 +416,14 @@ describe('notices on the month view', () => {
     expect(field('Note')).toBe('Bus to Kandy');
     expect(screen.getByRole('radio', { name: 'Transport' })).toBeChecked();
     expect(screen.getByRole('button', { name: 'Date, 5 Jan 2027' })).toBeOnTheScreen();
+    // The refusal holds the only copy, so it stays until the expense is saved again.
+    expect(getRefusals(db)).toHaveLength(1);
+
+    await setOnline(false);
+    await press('Save');
+    expect(await screen.findByText('Not synced')).toBeOnTheScreen();
+    expect(getRefusals(db)).toEqual([]);
+    noNotice();
   });
 
   describe('AC-BUD-07: budgets', () => {
@@ -446,8 +487,11 @@ describe('notices on the month view', () => {
       await openAppAt('2026-12-25T07:00:00Z');
       expect(screen.getByText(CHANGED)).toBeOnTheScreen();
       await press('Dismiss');
+      // The second tap of a double tap is not for the next notice.
+      await press('Dismiss');
       expect(screen.queryByText(CHANGED)).toBeNull();
       expect(screen.getByText(WATER)).toBeOnTheScreen();
+      await act(() => jest.advanceTimersByTimeAsync(500));
       await press('Dismiss');
       noNotice();
 

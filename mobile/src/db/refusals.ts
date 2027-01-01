@@ -39,7 +39,19 @@ export function removeRefusal(db: SQLiteDatabase, id: number): void {
   db.runSync('DELETE FROM refusal WHERE id = ?', id);
 }
 
-/** Call it when the expense's form has told the user itself, so that the notice doesn't repeat it. */
-export function removeRefusalsOf(db: SQLiteDatabase, expenseId: string): void {
-  db.runSync("DELETE FROM refusal WHERE json_extract(change, '$.recordId') = ?", expenseId);
+/** The newest refusal's ID, to tell later ones apart. 0 if there are none. */
+export function lastRefusalId(db: SQLiteDatabase): number {
+  return getRefusals(db).at(-1)?.id ?? 0;
+}
+
+/**
+ * Removes the expense's refusals that are newer than `after`. Call it when its form has told the user
+ * itself, so that the notice doesn't repeat it. `after` keeps those from before the form was opened.
+ */
+export function removeRefusalsOf(db: SQLiteDatabase, expenseId: string, after: number): void {
+  db.runSync(
+    "DELETE FROM refusal WHERE json_extract(change, '$.recordId') = ? AND id > ?",
+    expenseId,
+    after,
+  );
 }

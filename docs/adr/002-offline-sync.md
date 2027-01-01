@@ -66,8 +66,9 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
 - **Notices** (amendment, 2027-01-01, #45): the month view shows one refusal at a time, oldest first. It counts as seen
   when the user taps Dismiss or Edit again, or when the expense's open form has told them itself. Edit again opens the
   form with the server's copy, never the refused values, so nobody overwrites a change they haven't seen. Only a
-  rejected expense that the server doesn't have opens with the user's values, to add again. A queued delete holds no
-  details, so its notice names the copy that came back.
+  rejected expense that the server doesn't have opens with the user's values, to add again. The refusal is then the
+  only copy, so it stays until that form is saved. A queued delete holds no details, so its notice names the copy
+  that came back.
 - **When to sync** (same amendment): one pass at a time, and a trigger during a pass leads to one more after it.
   Returning to the app counts as opening it, because Android often resumes an app instead of starting it. Internet
   access coming back on the same network counts as the connection returning. After a failure the phone retries after
