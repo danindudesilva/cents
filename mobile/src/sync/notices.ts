@@ -61,7 +61,12 @@ function expenseNotice(
   if (outcome === 'conflict') {
     return { text: changedElsewhere(mine), editAgain };
   }
-  return current
-    ? { text: restoredFromServer(mine), editAgain }
-    : { text: notSynced(mine), editAgain: { draft: mine, refusalId: id } };
+  if (current) {
+    return { text: restoredFromServer(mine), editAgain };
+  }
+  // A rejected edit without an expense means it was deleted since, so adding it would bring it back.
+  return {
+    text: notSynced(mine),
+    editAgain: change.op === 'create' ? { draft: mine, refusalId: id } : undefined,
+  };
 }

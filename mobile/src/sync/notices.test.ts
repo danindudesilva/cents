@@ -112,6 +112,11 @@ describe('an expense', () => {
     expect(notice()).toEqual({ text, editAgain });
   });
 
+  test('E16: a rejected edit of an expense deleted since can’t bring it back', () => {
+    refuse('rejected', {});
+    expect(notice()).toEqual({ text: `Couldn't sync ${NAME}.`, editAgain: undefined });
+  });
+
   test('E16: a rejected new expense can be added again as I entered it', () => {
     refuse('rejected', { op: 'create', baseVersion: null });
     expect(notice()).toEqual({

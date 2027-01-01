@@ -154,7 +154,10 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
       return true;
     }
     if (state === 'deleted') {
-      removeRefusalsOf(db, expenseId, lastRefusal);
+      if (!rejected.current) {
+        // A rejected new expense has its only copy in the refusal, so that one stays.
+        removeRefusalsOf(db, expenseId, lastRefusal);
+      }
       setDeleted(rejected.current ? notSynced(shown) : deletedElsewhere(shown));
       return false;
     }

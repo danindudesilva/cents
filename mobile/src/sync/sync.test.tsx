@@ -250,6 +250,8 @@ describe('a form open during a sync', () => {
     await setOnline(true);
     await saveAs('900');
     expect(errors()).toEqual(["Couldn't sync 'Transport Rs 500 on 5 Jan 2027'."]);
+    // The refusal holds the only copy, so the month view still offers to add it again.
+    expect(getRefusals(db)).toMatchObject([{ change: { op: 'create' } }]);
   });
 
   test('AC-EXP-13: what the form has told me is not repeated on the month view', async () => {
