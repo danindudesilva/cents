@@ -115,6 +115,9 @@ describe('messages about another device', () => {
     ['Now: 4 Dec 2026', { date: '2026-12-04' }],
     ['Now: note "Dinner"', { note: 'Dinner' }],
     ['Now: no note', { note: '' }],
+    [`Now: note "${'😀'.repeat(40)}"`, { note: '😀'.repeat(40) }],
+    // A whole note could push the notice's buttons off a small screen.
+    [`Now: note "${'😀'.repeat(40)}…"`, { note: '😀'.repeat(41) }],
     [
       'Now: Transport Rs 900 on 4 Dec 2026, note "Bus"',
       {

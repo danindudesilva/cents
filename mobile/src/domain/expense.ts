@@ -99,8 +99,16 @@ export function currentVersion(mine: ExpenseDetails, current: ExpenseDetails): s
   ].filter(Boolean);
   const date = current.date !== mine.date && formatDate(current.date);
   const main = [what.join(' '), date].filter(Boolean).join(' on ');
-  const note = current.note !== mine.note && (current.note ? `note "${current.note}"` : 'no note');
+  const note =
+    current.note !== mine.note && (current.note ? `note "${shorten(current.note)}"` : 'no note');
   return `Now: ${[main, note].filter(Boolean).join(', ')}`;
+}
+
+/** A whole note could push the notice's buttons off a small screen with large text. */
+function shorten(note: string): string {
+  // By character, so that an emoji is not cut in half.
+  const characters = [...note];
+  return characters.length > 40 ? `${characters.slice(0, 40).join('')}…` : note;
 }
 
 function nameOf({ amount, category, date }: ExpenseDetails): string {

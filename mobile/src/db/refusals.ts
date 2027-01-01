@@ -50,8 +50,9 @@ export function lastRefusalId(db: SQLiteDatabase): number {
 /**
  * Removes the expense's refusals that are newer than `after`. Call it when its form has told the user
  * itself, so that the notice doesn't repeat it. `after` keeps those from before the form was opened.
+ * A new change to the expense removes them all, because the user has acted on the version that is here now.
  */
-export function removeRefusalsOf(db: SQLiteDatabase, expenseId: string, after: number): void {
+export function removeRefusalsOf(db: SQLiteDatabase, expenseId: string, after = 0): void {
   db.runSync(
     "DELETE FROM refusal WHERE json_extract(change, '$.recordId') = ? AND id > ?",
     expenseId,

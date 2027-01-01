@@ -6,7 +6,7 @@ import type { CalendarDate } from '../domain/dates';
 import { type ExpenseDetails, sameExpense } from '../domain/expense';
 import { expenseAmount } from '../domain/money';
 import { enqueue, hasQueuedChange } from './changeQueue';
-import { removeRefusal } from './refusals';
+import { removeRefusal, removeRefusalsOf } from './refusals';
 
 export type ExpenseRow = {
   category_code: CategoryCode;
@@ -123,6 +123,7 @@ export function updateExpense(db: SQLiteDatabase, id: string, expense: ExpenseDe
       baseVersion,
       payload: toPayload(expense),
     });
+    removeRefusalsOf(db, id);
   });
 }
 
@@ -131,6 +132,7 @@ export function deleteExpense(db: SQLiteDatabase, id: string): void {
     const baseVersion = versionOf(db, id);
     removeExpense(db, id);
     enqueue(db, { entityType: 'expense', op: 'delete', recordId: id, baseVersion, payload: null });
+    removeRefusalsOf(db, id);
   });
 }
 

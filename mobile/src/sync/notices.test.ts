@@ -1,9 +1,10 @@
 import { openDatabaseSync, type SQLiteDatabase } from 'expo-sqlite';
 
 import type { NewChange } from '../db/changeQueue';
-import { storeExpenseCopy } from '../db/expenses';
+import { deleteExpense, storeExpenseCopy, updateExpense } from '../db/expenses';
+import type { ExpenseDetails } from '../domain/expense';
 import { migrate } from '../db/migrations';
-import { type Refusal, removeRefusal, saveRefusal } from '../db/refusals';
+import { getRefusals, type Refusal, removeRefusal, saveRefusal } from '../db/refusals';
 import { nextNotice } from './notices';
 
 const ID = '11111111-1111-4111-8111-111111111111';
@@ -124,6 +125,17 @@ describe('an expense', () => {
       editAgain: { draft: DRAFT, refusalId: nextNotice(db)!.id },
     });
   });
+});
+
+test.each([
+  ['edit', () => updateExpense(db, ID, DRAFT as ExpenseDetails)],
+  ['delete', () => deleteExpense(db, ID)],
+])('a new %s of the expense replaces its notices, but not others', (_, change) => {
+  restore();
+  refuse('conflict', {});
+  refuse('deleted', { recordId: 'other', payload: { ...MINE, categoryCode: 'WATER' } });
+  change();
+  expect(getRefusals(db)).toMatchObject([{ change: { recordId: 'other' } }]);
 });
 
 describe('what it says and offers besides', () => {

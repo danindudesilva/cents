@@ -363,6 +363,18 @@ describe('notices on the month view', () => {
     noNotice();
   });
 
+  test('saving again from the list, without Edit again, closes the notice', async () => {
+    const id = await editedElsewhere();
+    updateExpense(db, id, { ...BUS, amount: rupees(900) });
+    await syncFromStart();
+    await press(/^Edit Transport Rs 700/);
+    await fireEvent.changeText(screen.getByLabelText('Amount (Rs)'), '900');
+    await press('Save');
+    expect(await screen.findByRole('header', { name: 'December 2026' })).toBeOnTheScreen();
+    expect(row(/^Edit Transport Rs 900/)).toBeOnTheScreen();
+    noNotice();
+  });
+
   test('AC-EXP-10: a stale delete brings the expense back, named as it is now', async () => {
     const id = await editedElsewhere();
     deleteExpense(db, id);
@@ -417,8 +429,10 @@ describe('notices on the month view', () => {
     createExpense(db, { ...BUS, date: TOO_LATE, note: 'Bus to Kandy' });
     await syncFromStart('2027-01-05T06:00:00Z');
     expect(screen.getByText("Couldn't sync 'Transport Rs 500 on 5 Jan 2027'.")).toBeOnTheScreen();
-    expect(row(/^Discard$/)).toBeOnTheScreen();
+    const discard = screen.getByRole('button', { name: 'Discard' });
     await press('Edit again');
+    // A second tap that lands on it while the form opens.
+    await fireEvent.press(discard);
     expect(await screen.findByRole('header', { name: 'Add expense' })).toBeOnTheScreen();
     expect(field('Amount (Rs)')).toBe('500');
     expect(field('Note')).toBe('Bus to Kandy');

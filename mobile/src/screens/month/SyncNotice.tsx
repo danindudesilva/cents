@@ -30,8 +30,12 @@ export function SyncNotice() {
   }
   const { id, text, now, editAgain, closeLabel } = notice;
 
-  /** Whether the tap may be the second of a double tap, and so not meant for this notice. */
-  const isTooSoon = () => performance.now() - closedAt.current < DOUBLE_TAP_MS;
+  /**
+   * False for a tap that may be the second of a double tap, and so not meant for this notice. The screen
+   * can also still get taps while the form opens, and Discard would then delete the only copy.
+   */
+  const canTap = () =>
+    navigation.isFocused() && performance.now() - closedAt.current >= DOUBLE_TAP_MS;
 
   function close() {
     try {
@@ -45,14 +49,13 @@ export function SyncNotice() {
   }
 
   function dismiss() {
-    if (!isTooSoon()) {
+    if (canTap()) {
       close();
     }
   }
 
   function openForm() {
-    // The screen can still get taps while the form opens.
-    if (!editAgain || isTooSoon() || !navigation.isFocused()) {
+    if (!editAgain || !canTap()) {
       return;
     }
     // A draft is the only copy of the expense, so saving the form closes its notice.
