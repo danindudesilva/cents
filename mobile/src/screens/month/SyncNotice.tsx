@@ -7,6 +7,7 @@ import { useAccountDatabase } from '../../db/AccountDatabase';
 import { removeRefusal } from '../../db/refusals';
 import type { RootStackParamList } from '../../navigation/types';
 import { nextNotice } from '../../sync/notices';
+import { ErrorText } from '../FormField';
 
 const DOUBLE_TAP_MS = 500;
 
@@ -17,22 +18,30 @@ const DOUBLE_TAP_MS = 500;
 export function SyncNotice() {
   const db = useAccountDatabase();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const [, readAgain] = useReducer((count: number) => count + 1, 0);
+  /** Always a new object, so that closing a notice also reads the next one. */
+  const [{ failed }, setClosed] = useReducer((_: unknown, failed: boolean) => ({ failed }), {
+    failed: false,
+  });
   /** When the last notice was closed. */
   const closedAt = useRef(-Infinity);
   const notice = nextNotice(db);
   if (!notice) {
     return null;
   }
-  const { id, text, editAgain } = notice;
+  const { id, text, now, editAgain, closeLabel } = notice;
 
   /** Whether the tap may be the second of a double tap, and so not meant for this notice. */
   const isTooSoon = () => performance.now() - closedAt.current < DOUBLE_TAP_MS;
 
   function close() {
-    removeRefusal(db, id);
-    closedAt.current = performance.now();
-    readAgain();
+    try {
+      removeRefusal(db, id);
+      closedAt.current = performance.now();
+      setClosed(false);
+    } catch {
+      // For example, the phone's storage is full. The notice stays.
+      setClosed(true);
+    }
   }
 
   function dismiss() {
@@ -58,9 +67,15 @@ export function SyncNotice() {
       <Text accessibilityLiveRegion="polite" style={styles.text}>
         {text}
       </Text>
+      {now && (
+        <Text accessibilityLiveRegion="polite" style={[styles.text, styles.now]}>
+          {now}
+        </Text>
+      )}
+      <ErrorText>{failed ? 'Something went wrong. Please try again' : undefined}</ErrorText>
       <View style={styles.actions}>
         {editAgain && <Action label="Edit again" onPress={openForm} />}
-        <Action label="Dismiss" onPress={dismiss} />
+        <Action label={closeLabel} onPress={dismiss} />
       </View>
     </View>
   );
@@ -84,6 +99,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#fdeee0',
   },
   text: { fontSize: 16, color: '#1f1f1f' },
+  now: { marginTop: 4, fontWeight: 'bold' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', columnGap: 24 },
   // SPEC §7: touch targets are at least 48 dp.
   action: { minWidth: 48, minHeight: 48, justifyContent: 'center' },

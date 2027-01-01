@@ -76,6 +76,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(() => session.signOut());
+  db.execSync('DROP TRIGGER IF EXISTS broken');
   db.closeSync();
   otherPhone.closeSync();
   jest.useRealTimers();
@@ -321,7 +322,7 @@ describe('a form open during a sync', () => {
 
 describe('notices on the month view', () => {
   const rupees = (amount: number) => expenseAmount(amount * 100, 'LKR');
-  const noNotice = () => expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+  const noNotice = () => expect(row(/^(Keep this version|OK|Discard)$/)).toBeNull();
   const field = (label: string) => screen.getByLabelText(label).props.value;
 
   /** The other phone's edit of a shared expense reaches the server first. */
@@ -348,6 +349,9 @@ describe('notices on the month view', () => {
       ),
     ).toBeOnTheScreen();
     expect(row(/^Edit Transport Rs 700/)).toBeOnTheScreen();
+
+    expect(screen.getByText('Now: Rs 700')).toBeOnTheScreen();
+    expect(row(/^Keep this version$/)).toBeOnTheScreen();
 
     await press('Edit again');
     expect(await screen.findByRole('header', { name: 'Edit expense' })).toBeOnTheScreen();
@@ -381,6 +385,7 @@ describe('notices on the month view', () => {
     updateExpense(db, id, { ...BUS, note: 'mine' });
     await syncFromStart();
     expect(screen.getByText(DELETED)).toBeOnTheScreen();
+    expect(row(/^OK$/)).toBeOnTheScreen();
     expect(row(/^Edit Transport/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit again' })).toBeNull();
   });
@@ -412,6 +417,7 @@ describe('notices on the month view', () => {
     createExpense(db, { ...BUS, date: TOO_LATE, note: 'Bus to Kandy' });
     await syncFromStart('2027-01-05T06:00:00Z');
     expect(screen.getByText("Couldn't sync 'Transport Rs 500 on 5 Jan 2027'.")).toBeOnTheScreen();
+    expect(row(/^Discard$/)).toBeOnTheScreen();
     await press('Edit again');
     expect(await screen.findByRole('header', { name: 'Add expense' })).toBeOnTheScreen();
     expect(field('Amount (Rs)')).toBe('500');
@@ -488,18 +494,29 @@ describe('notices on the month view', () => {
       await screen.unmount();
       await openAppAt('2026-12-25T07:00:00Z');
       expect(screen.getByText(CHANGED)).toBeOnTheScreen();
-      await press('Dismiss');
+      await press('Keep this version');
       // The second tap of a double tap is not for the next notice.
-      await press('Dismiss');
+      await press('Keep this version');
       expect(screen.queryByText(CHANGED)).toBeNull();
       expect(screen.getByText(WATER)).toBeOnTheScreen();
       await act(() => jest.advanceTimersByTimeAsync(500));
-      await press('Dismiss');
+      await press('Keep this version');
       noNotice();
 
       await screen.unmount();
       await openAppAt('2026-12-25T08:00:00Z');
       noNotice();
+    });
+
+    test('with the storage full, the notice stays and Edit again still works', async () => {
+      await twoNotices();
+      db.execSync(`CREATE TRIGGER broken BEFORE DELETE ON refusal
+        BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+      await press('Keep this version');
+      expect(screen.getByText(CHANGED)).toBeOnTheScreen();
+      expect(errors()).toEqual(['Something went wrong. Please try again']);
+      await press('Edit again');
+      expect(await screen.findByRole('header', { name: 'Edit expense' })).toBeOnTheScreen();
     });
 
     test('a double tap on Edit again keeps the next one', async () => {

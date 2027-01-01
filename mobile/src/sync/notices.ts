@@ -5,6 +5,7 @@ import { getRefusals, type SavedRefusal } from '../db/refusals';
 import { type CategoryCode, categoryLabel } from '../domain/categories';
 import {
   changedElsewhere,
+  currentVersion,
   deletedElsewhere,
   type ExpenseDetails,
   notSynced,
@@ -16,6 +17,10 @@ export type Notice = {
   /** The refusal to remove once the user has seen this. */
   id: number;
   text: string;
+  /** What is different in the version that is here now. */
+  now?: string;
+  /** The button that closes the notice, named for what that means for the user's change. */
+  closeLabel: 'OK' | 'Keep this version' | 'Discard';
   /** What to open the expense form with: the expense as it is now, or one to add again. */
   editAgain?: { expenseId: string } | { draft: ExpenseDetails; refusalId: number };
 };
@@ -40,6 +45,7 @@ function budgetNotice({ outcome, change }: SavedRefusal): Omit<Notice, 'id'> {
       outcome === 'rejected'
         ? `Couldn't sync '${name}'. It has been restored from the server.`
         : `${name} was changed on another device`,
+    closeLabel: 'OK',
   };
 }
 
@@ -55,18 +61,21 @@ function expenseNotice(
     return null;
   }
   if (outcome === 'deleted') {
-    return { text: deletedElsewhere(mine) };
-  }
-  const editAgain = current ? { expenseId: change.recordId } : undefined;
-  if (outcome === 'conflict') {
-    return { text: changedElsewhere(mine), editAgain };
+    return { text: deletedElsewhere(mine), closeLabel: 'OK' };
   }
   if (current) {
-    return { text: restoredFromServer(mine), editAgain };
+    return {
+      text: outcome === 'conflict' ? changedElsewhere(mine) : restoredFromServer(mine),
+      now: change.payload ? currentVersion(mine, current) : undefined,
+      editAgain: { expenseId: change.recordId },
+      closeLabel: 'Keep this version',
+    };
   }
-  // A rejected edit without an expense means it was deleted since, so adding it would bring it back.
-  return {
-    text: notSynced(mine),
-    editAgain: change.op === 'create' ? { draft: mine, refusalId: id } : undefined,
-  };
+  if (outcome === 'conflict') {
+    return { text: changedElsewhere(mine), closeLabel: 'OK' };
+  }
+  // Only a create: an edited expense that is gone was deleted since, so adding it would bring it back.
+  return change.op === 'create'
+    ? { text: notSynced(mine), editAgain: { draft: mine, refusalId: id }, closeLabel: 'Discard' }
+    : { text: notSynced(mine), closeLabel: 'OK' };
 }

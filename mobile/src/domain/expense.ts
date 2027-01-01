@@ -85,6 +85,24 @@ export function notSynced(expense: ExpenseDetails): string {
   return `Couldn't sync ${nameOf(expense)}.`;
 }
 
+/**
+ * What is different now from the change that was refused. It doesn't say the other phone changed these:
+ * the phone no longer has the version that both started from.
+ */
+export function currentVersion(mine: ExpenseDetails, current: ExpenseDetails): string {
+  if (sameExpense(mine, current)) {
+    return 'It already matches your change.';
+  }
+  const what = [
+    current.category !== mine.category && categoryLabel(current.category),
+    current.amount.amountMinor !== mine.amount.amountMinor && formatMoney(current.amount),
+  ].filter(Boolean);
+  const date = current.date !== mine.date && formatDate(current.date);
+  const main = [what.join(' '), date].filter(Boolean).join(' on ');
+  const note = current.note !== mine.note && (current.note ? `note "${current.note}"` : 'no note');
+  return `Now: ${[main, note].filter(Boolean).join(', ')}`;
+}
+
 function nameOf({ amount, category, date }: ExpenseDetails): string {
   return `'${categoryLabel(category)} ${formatMoney(amount)} on ${formatDate(date)}'`;
 }

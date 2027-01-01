@@ -5,7 +5,10 @@ import type { QueuedChange } from './changeQueue';
 /** A change the user made that the server refused, so the user has to hear of it. */
 export type Refusal = {
   outcome: 'conflict' | 'deleted' | 'rejected';
-  /** The user's last change to the record: it can be later than the one refused. */
+  /**
+   * The user's last change to the record: it can be later than the one refused. A create if the server
+   * doesn't have the expense, so this is the only copy.
+   */
   change: QueuedChange;
 };
 

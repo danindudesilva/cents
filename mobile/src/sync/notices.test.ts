@@ -126,6 +126,41 @@ describe('an expense', () => {
   });
 });
 
+describe('what it says and offers besides', () => {
+  const extras = () => {
+    const { now, closeLabel } = nextNotice(db)!;
+    return { now, closeLabel };
+  };
+
+  test.each(['conflict', 'rejected'] as const)('%s: what is different now', (outcome) => {
+    restore();
+    refuse(outcome, {});
+    expect(extras()).toEqual({ now: 'Now: Rs 700', closeLabel: 'Keep this version' });
+  });
+
+  test('nothing is different if both made the same edit', () => {
+    restore();
+    refuse('conflict', { payload: { ...MINE, amountMinor: 70_000 } });
+    expect(extras().now).toBe('It already matches your change.');
+  });
+
+  test('a refused delete is already named by the current version', () => {
+    restore();
+    refuse('conflict', { op: 'delete', payload: null });
+    expect(extras()).toEqual({ now: undefined, closeLabel: 'Keep this version' });
+  });
+
+  test('closing the notice of a rejected new expense discards it', () => {
+    refuse('rejected', { op: 'create' });
+    expect(extras()).toEqual({ now: undefined, closeLabel: 'Discard' });
+  });
+
+  test.each(['conflict', 'deleted', 'rejected'] as const)('%s, and gone: only OK', (outcome) => {
+    refuse(outcome, {});
+    expect(extras()).toEqual({ now: undefined, closeLabel: 'OK' });
+  });
+});
+
 describe('a budget, without the month or amount, which may not be the last one I set', () => {
   const budget = {
     entityType: 'budget',

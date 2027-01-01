@@ -1,6 +1,7 @@
 import { today } from './dates';
 import {
   changedElsewhere,
+  currentVersion,
   deletedElsewhere,
   type ExpenseDetails,
   type ExpenseForm,
@@ -106,5 +107,25 @@ describe('messages about another device', () => {
     expect(deletedElsewhere(expense)).toBe(
       "'Food & Groceries Rs 12,500 on 5 Dec 2026' was deleted on another device.",
     );
+  });
+
+  test.each<[string, Partial<ExpenseDetails>]>([
+    ['Now: Rs 900', { amount: { amountMinor: 90_000, currency: 'LKR' } }],
+    ['Now: Transport', { category: 'TRANSPORT' }],
+    ['Now: 4 Dec 2026', { date: '2026-12-04' }],
+    ['Now: note "Dinner"', { note: 'Dinner' }],
+    ['Now: no note', { note: '' }],
+    [
+      'Now: Transport Rs 900 on 4 Dec 2026, note "Bus"',
+      {
+        amount: { amountMinor: 90_000, currency: 'LKR' },
+        category: 'TRANSPORT',
+        date: '2026-12-04',
+        note: 'Bus',
+      },
+    ],
+    ['It already matches your change.', {}],
+  ])('%s', (text, changes) => {
+    expect(currentVersion(expense, { ...expense, ...changes })).toBe(text);
   });
 });

@@ -264,6 +264,16 @@ describe('refused expense changes', () => {
     expect(getExpense(a, id)).toBeNull();
   });
 
+  test('rejected edit of an expense the server lost: kept as a new one, to add again', async () => {
+    const id = await shared();
+    server = createFakeServer();
+    updateExpense(a, id, bus(2));
+    expect(await sync(a)).toMatchObject([
+      { outcome: 'rejected', change: { op: 'create', payload: { amountMinor: 200, note: 'Bus' } } },
+    ]);
+    expect(getExpense(a, id)).toBeNull();
+  });
+
   test('rejected, but I corrected it meanwhile: the correction is sent, with no report', async () => {
     const id = createExpense(a, bus(1, TOO_LATE));
     during('push', () => updateExpense(a, id, bus(2)));
