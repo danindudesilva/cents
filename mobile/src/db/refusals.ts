@@ -9,6 +9,8 @@ export type Refusal = {
   change: QueuedChange;
 };
 
+export type SavedRefusal = Refusal & { id: number };
+
 /**
  * Keeps a refusal until the user has seen it. Call it in the transaction that removes the change from the
  * queue, or a kill between the two would lose the change without a word.
@@ -22,11 +24,22 @@ export function saveRefusal(db: SQLiteDatabase, { outcome, change }: Refusal): v
 }
 
 /** Oldest first. */
-export function getRefusals(db: SQLiteDatabase): Refusal[] {
+export function getRefusals(db: SQLiteDatabase): SavedRefusal[] {
   return db
     .getAllSync<{
+      id: number;
       outcome: Refusal['outcome'];
       change: string;
-    }>('SELECT outcome, change FROM refusal ORDER BY id')
-    .map(({ outcome, change }) => ({ outcome, change: JSON.parse(change) }));
+    }>('SELECT id, outcome, change FROM refusal ORDER BY id')
+    .map(({ id, outcome, change }) => ({ id, outcome, change: JSON.parse(change) }));
+}
+
+/** Call it once the user has seen the notice. */
+export function removeRefusal(db: SQLiteDatabase, id: number): void {
+  db.runSync('DELETE FROM refusal WHERE id = ?', id);
+}
+
+/** Call it when the expense's form has told the user itself, so that the notice doesn't repeat it. */
+export function removeRefusalsOf(db: SQLiteDatabase, expenseId: string): void {
+  db.runSync("DELETE FROM refusal WHERE json_extract(change, '$.recordId') = ?", expenseId);
 }

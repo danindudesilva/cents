@@ -175,3 +175,11 @@ function toPayload({ amount, category, date, note }: ExpenseDetails) {
     note,
   };
 }
+
+/** The expense in a queued create or update. */
+export function fromPayload(payload: Record<string, unknown>): ExpenseDetails {
+  const { amountMinor, currency, categoryCode, date, note } = payload as ReturnType<
+    typeof toPayload
+  >;
+  return { amount: expenseAmount(amountMinor, currency), category: categoryCode, date, note };
+}

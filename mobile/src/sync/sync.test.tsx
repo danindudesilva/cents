@@ -5,10 +5,13 @@ import { Alert } from 'react-native';
 import App from '../../App';
 import { ApiError } from '../api/http';
 import { ACCOUNT_A, ACCOUNT_B, tokensFor } from '../api/testFixtures';
+import { saveBudget } from '../db/budgets';
 import { openAccountDatabase } from '../db/database';
 import { createExpense, deleteExpense, getExpense, updateExpense } from '../db/expenses';
 import { migrate } from '../db/migrations';
+import { getRefusals } from '../db/refusals';
 import type { ExpenseDetails } from '../domain/expense';
+import { expenseAmount } from '../domain/money';
 import { session } from '../session/session';
 import { createFakeServer } from './fakeServer';
 import { syncOnce } from './syncOnce';
@@ -21,6 +24,8 @@ const BUS: ExpenseDetails = {
   note: '',
 };
 const NAME = "'Transport Rs 500 on 24 Dec 2026'";
+const CHANGED = `${NAME} was changed on another device. Your change wasn't saved.`;
+const DELETED = `${NAME} was deleted on another device.`;
 /** The server refuses this date. The phone's clock below is already on it. */
 const TOO_LATE = '2027-01-05';
 
@@ -43,6 +48,14 @@ const setOnline = (online: boolean) =>
   });
 const syncOther = () => syncOnce(otherPhone, server.request, () => {});
 
+/** An expense that both phones have. */
+async function shared(expense = BUS): Promise<string> {
+  const id = createExpense(db, expense);
+  await syncOnce(db, server.request, () => {});
+  await syncOther();
+  return id;
+}
+
 async function openAppAt(time: string) {
   jest.setSystemTime(new Date(time));
   await render(<App />);
@@ -55,7 +68,7 @@ beforeEach(() => {
   connection = mockConnection();
   db = openAccountDatabase(ACCOUNT_A);
   db.execSync(`DELETE FROM expense; DELETE FROM change_queue; DELETE FROM refusal;
-    UPDATE sync_state SET cursor = NULL`);
+    DELETE FROM budget;    UPDATE sync_state SET cursor = NULL`);
   otherPhone = openDatabaseSync(':memory:');
   migrate(otherPhone);
   session.signIn(tokensFor(ACCOUNT_A, 'first'));
@@ -132,33 +145,25 @@ test('AC-SET-06: another account signing in after mine expired never gets my cha
 });
 
 describe('a form open during a sync', () => {
-  /** An expense that both phones have, open in the form, offline. */
-  async function openForm(): Promise<string> {
-    const id = createExpense(db, BUS);
-    await syncOnce(db, server.request, () => {});
-    await syncOther();
-    return id;
-  }
-
   async function saveAs(amount: string) {
     await fireEvent.changeText(screen.getByLabelText('Amount (Rs)'), amount);
     await press('Save');
   }
 
   test('E6: another phone’s edit is blamed on the other phone', async () => {
-    const id = await openForm();
+    const id = await shared();
     updateExpense(otherPhone, id, { ...BUS, note: 'theirs' });
     await syncOther();
     await openAppAt('2026-12-25T06:00:00Z');
     await press(/^Edit Transport/);
     await setOnline(true);
     await saveAs('900');
-    expect(errors()).toEqual([`${NAME} was changed on another device. Your change wasn't saved.`]);
+    expect(errors()).toEqual([CHANGED]);
     expect(screen.getByLabelText('Note').props.value).toBe('theirs');
   });
 
   test('E6: so is a conflict with my own earlier edit', async () => {
-    const id = await openForm();
+    const id = await shared();
     updateExpense(otherPhone, id, { ...BUS, note: 'theirs' });
     await syncOther();
     updateExpense(db, id, { ...BUS, note: 'mine' });
@@ -166,22 +171,22 @@ describe('a form open during a sync', () => {
     await press(/^Edit Transport/);
     await setOnline(true);
     await saveAs('900');
-    expect(errors()).toEqual([`${NAME} was changed on another device. Your change wasn't saved.`]);
+    expect(errors()).toEqual([CHANGED]);
   });
 
   test('E7: another phone’s delete is too', async () => {
-    const id = await openForm();
+    const id = await shared();
     deleteExpense(otherPhone, id);
     await syncOther();
     await openAppAt('2026-12-25T06:00:00Z');
     await press(/^Edit Transport/);
     await setOnline(true);
     await saveAs('900');
-    expect(errors()).toEqual([`${NAME} was deleted on another device.`]);
+    expect(errors()).toEqual([DELETED]);
   });
 
   test('E16: my own edit that the server rejected is not', async () => {
-    const id = await openForm();
+    const id = await shared();
     updateExpense(db, id, { ...BUS, date: TOO_LATE });
     await openAppAt('2027-01-05T06:00:00Z');
     await press(/^Edit Transport/);
@@ -197,7 +202,7 @@ describe('a form open during a sync', () => {
   });
 
   test('E16: tapping Save without an edit says so too, and then closes the form', async () => {
-    const id = await openForm();
+    const id = await shared();
     updateExpense(db, id, { ...BUS, date: TOO_LATE });
     await openAppAt('2027-01-05T06:00:00Z');
     await press(/^Edit Transport/);
@@ -212,7 +217,7 @@ describe('a form open during a sync', () => {
   });
 
   test('E6: tapping Save without an edit closes the form if another phone changed it', async () => {
-    const id = await openForm();
+    const id = await shared();
     updateExpense(otherPhone, id, { ...BUS, note: 'theirs' });
     await syncOther();
     await openAppAt('2026-12-25T06:00:00Z');
@@ -224,7 +229,7 @@ describe('a form open during a sync', () => {
   });
 
   test('E16: deleting it says so too, and keeps the server’s copy', async () => {
-    const id = await openForm();
+    const id = await shared();
     updateExpense(db, id, { ...BUS, date: TOO_LATE });
     await openAppAt('2027-01-05T06:00:00Z');
     await press(/^Edit Transport/);
@@ -245,5 +250,219 @@ describe('a form open during a sync', () => {
     await setOnline(true);
     await saveAs('900');
     expect(errors()).toEqual(["Couldn't sync 'Transport Rs 500 on 5 Jan 2027'."]);
+  });
+
+  test('AC-EXP-13: what the form has told me is not repeated on the month view', async () => {
+    const id = await shared();
+    updateExpense(otherPhone, id, { ...BUS, note: 'theirs' });
+    await syncOther();
+    updateExpense(db, id, { ...BUS, note: 'mine' });
+    await openAppAt('2026-12-25T06:00:00Z');
+    await press(/^Edit Transport/);
+    await setOnline(true);
+    await saveAs('900');
+    expect(errors()).toEqual([CHANGED]);
+    await saveAs('900');
+    expect(await screen.findByRole('header', { name: 'December 2026' })).toBeOnTheScreen();
+    expect(screen.queryByText(CHANGED)).toBeNull();
+    expect(getRefusals(db)).toEqual([]);
+  });
+
+  test('AC-EXP-12: nor is a delete on another phone, if I then delete it here too', async () => {
+    const id = await shared();
+    deleteExpense(otherPhone, id);
+    await syncOther();
+    updateExpense(db, id, { ...BUS, note: 'mine' });
+    await openAppAt('2026-12-25T06:00:00Z');
+    await press(/^Edit Transport/);
+    await press('Delete');
+    await setOnline(true);
+    const buttons = alert.mock.lastCall![2]!;
+    await act(async () => buttons.find(({ text }) => text === 'Delete')!.onPress!());
+    expect(await screen.findByRole('header', { name: 'December 2026' })).toBeOnTheScreen();
+    expect(screen.queryByText(DELETED)).toBeNull();
+  });
+});
+
+describe('notices on the month view', () => {
+  const rupees = (amount: number) => expenseAmount(amount * 100, 'LKR');
+  const noNotice = () => expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+  const field = (label: string) => screen.getByLabelText(label).props.value;
+
+  /** The other phone's edit of a shared expense reaches the server first. */
+  async function editedElsewhere(): Promise<string> {
+    const id = await shared();
+    updateExpense(otherPhone, id, { ...BUS, amount: rupees(700) });
+    await syncOther();
+    return id;
+  }
+
+  async function syncFromStart(time = '2026-12-25T06:00:00Z') {
+    await openAppAt(time);
+    noNotice();
+    await setOnline(true);
+  }
+
+  test('AC-EXP-10: a stale edit shows the server copy, and Edit again starts from it', async () => {
+    const id = await editedElsewhere();
+    updateExpense(db, id, { ...BUS, amount: rupees(900) });
+    await syncFromStart();
+    expect(
+      screen.getByText(
+        "'Transport Rs 900 on 24 Dec 2026' was changed on another device. Your change wasn't saved.",
+      ),
+    ).toBeOnTheScreen();
+    expect(row(/^Edit Transport Rs 700/)).toBeOnTheScreen();
+
+    await press('Edit again');
+    expect(await screen.findByRole('header', { name: 'Edit expense' })).toBeOnTheScreen();
+    expect(field('Amount (Rs)')).toBe('700');
+    await fireEvent.changeText(screen.getByLabelText('Amount (Rs)'), '900');
+    await press('Save');
+    await setOnline(true);
+    expect(server.liveExpenses()).toMatchObject([{ amountMinor: 90_000, version: 3 }]);
+    noNotice();
+  });
+
+  test('AC-EXP-10: a stale delete brings the expense back, named as it is now', async () => {
+    const id = await editedElsewhere();
+    deleteExpense(db, id);
+    await syncFromStart();
+    expect(
+      screen.getByText(
+        "'Transport Rs 700 on 24 Dec 2026' was changed on another device. Your change wasn't saved.",
+      ),
+    ).toBeOnTheScreen();
+    expect(row(/^Edit Transport Rs 700/)).toBeOnTheScreen();
+    await press('Edit again');
+    expect(await screen.findByRole('header', { name: 'Edit expense' })).toBeOnTheScreen();
+    expect(field('Amount (Rs)')).toBe('700');
+  });
+
+  test('AC-EXP-11: an edit of an expense deleted elsewhere', async () => {
+    const id = await shared();
+    deleteExpense(otherPhone, id);
+    await syncOther();
+    updateExpense(db, id, { ...BUS, note: 'mine' });
+    await syncFromStart();
+    expect(screen.getByText(DELETED)).toBeOnTheScreen();
+    expect(row(/^Edit Transport/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Edit again' })).toBeNull();
+  });
+
+  test('AC-EXP-12: a delete of an expense deleted elsewhere shows nothing', async () => {
+    const id = await shared();
+    deleteExpense(otherPhone, id);
+    await syncOther();
+    deleteExpense(db, id);
+    await syncFromStart();
+    expect(db.getAllSync('SELECT * FROM change_queue')).toEqual([]);
+    noNotice();
+  });
+
+  test('E16: a rejected edit is restored from the server', async () => {
+    const id = await shared();
+    updateExpense(db, id, { ...BUS, date: TOO_LATE });
+    await syncFromStart('2027-01-05T06:00:00Z');
+    expect(
+      screen.getByText(
+        "Couldn't sync 'Transport Rs 500 on 5 Jan 2027'. It has been restored from the server.",
+      ),
+    ).toBeOnTheScreen();
+    await press('Edit again');
+    expect(await screen.findByRole('button', { name: 'Date, 24 Dec 2026' })).toBeOnTheScreen();
+  });
+
+  test('E16: Edit again on a rejected new expense keeps everything I entered', async () => {
+    createExpense(db, { ...BUS, date: TOO_LATE, note: 'Bus to Kandy' });
+    await syncFromStart('2027-01-05T06:00:00Z');
+    expect(screen.getByText("Couldn't sync 'Transport Rs 500 on 5 Jan 2027'.")).toBeOnTheScreen();
+    await press('Edit again');
+    expect(await screen.findByRole('header', { name: 'Add expense' })).toBeOnTheScreen();
+    expect(field('Amount (Rs)')).toBe('500');
+    expect(field('Note')).toBe('Bus to Kandy');
+    expect(screen.getByRole('radio', { name: 'Transport' })).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Date, 5 Jan 2027' })).toBeOnTheScreen();
+  });
+
+  describe('AC-BUD-07: budgets', () => {
+    const budgets = (phone: SQLiteDatabase) =>
+      phone.getAllSync(
+        'SELECT effective_month AS month, amount_minor AS amount, version FROM budget',
+      );
+
+    test('sync on reconnect, once even if the answer is lost', async () => {
+      saveBudget(db, 'TRANSPORT', '2026-12', rupees(1000));
+      server.after = ({ path }) => {
+        if (path === '/v1/sync/push') {
+          server.after = () => {};
+          throw new Error('cut off');
+        }
+      };
+      await syncFromStart();
+      expect(db.getAllSync('SELECT * FROM change_queue')).toHaveLength(1);
+      await act(() => jest.advanceTimersByTimeAsync(5_000));
+      expect(db.getAllSync('SELECT * FROM change_queue')).toEqual([]);
+      await syncOther();
+      expect(budgets(otherPhone)).toEqual([{ month: '2026-12', amount: 100_000, version: 1 }]);
+      noNotice();
+    });
+
+    test('a stale edit is rejected, and the server value is back', async () => {
+      saveBudget(otherPhone, 'TRANSPORT', '2026-12', rupees(2000));
+      await syncOther();
+      saveBudget(db, 'TRANSPORT', '2026-12', rupees(1000));
+      await syncFromStart();
+      expect(
+        screen.getByText('Budget for Transport was changed on another device'),
+      ).toBeOnTheScreen();
+      expect(budgets(db)).toEqual([{ month: '2026-12', amount: 200_000, version: 1 }]);
+      expect(screen.queryByRole('button', { name: 'Edit again' })).toBeNull();
+    });
+  });
+
+  describe('until I have seen them', () => {
+    const WATER =
+      "'Water Rs 900 on 24 Dec 2026' was changed on another device. Your change wasn't saved.";
+
+    /** Transport is refused first, then Water. */
+    async function twoNotices() {
+      const bus = await shared();
+      const water = await shared({ ...BUS, category: 'WATER' });
+      updateExpense(otherPhone, bus, { ...BUS, amount: rupees(700) });
+      updateExpense(otherPhone, water, { ...BUS, category: 'WATER', amount: rupees(700) });
+      await syncOther();
+      updateExpense(db, bus, { ...BUS, note: 'mine' });
+      updateExpense(db, water, { ...BUS, category: 'WATER', amount: rupees(900) });
+      await syncFromStart();
+    }
+
+    test('one at a time, oldest first, and still after a restart', async () => {
+      await twoNotices();
+      expect(screen.getByText(CHANGED)).toBeOnTheScreen();
+      expect(screen.queryByText(WATER)).toBeNull();
+
+      await screen.unmount();
+      await openAppAt('2026-12-25T07:00:00Z');
+      expect(screen.getByText(CHANGED)).toBeOnTheScreen();
+      await press('Dismiss');
+      expect(screen.queryByText(CHANGED)).toBeNull();
+      expect(screen.getByText(WATER)).toBeOnTheScreen();
+      await press('Dismiss');
+      noNotice();
+
+      await screen.unmount();
+      await openAppAt('2026-12-25T08:00:00Z');
+      noNotice();
+    });
+
+    test('a double tap on Edit again keeps the next one', async () => {
+      await twoNotices();
+      const editAgain = screen.getByRole('button', { name: 'Edit again' });
+      await fireEvent.press(editAgain);
+      await fireEvent.press(editAgain);
+      expect(await screen.findByRole('radio', { name: 'Transport' })).toBeChecked();
+      expect(getRefusals(db)).toMatchObject([{ change: { payload: { categoryCode: 'WATER' } } }]);
+    });
   });
 });

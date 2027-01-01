@@ -300,6 +300,7 @@ describe('a refusal is kept until the user has seen it', () => {
     expect(await sync(a)).toEqual([]);
     expect(getRefusals(a)).toEqual([
       {
+        id: expect.any(Number),
         outcome: 'conflict',
         change: {
           changeId: expect.any(String),

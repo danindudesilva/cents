@@ -21,6 +21,7 @@ import {
   getExpense,
   updateExpense,
 } from '../../db/expenses';
+import { removeRefusalsOf } from '../../db/refusals';
 import { CATEGORIES } from '../../domain/categories';
 import { formatDate, previousDay, today } from '../../domain/dates';
 import {
@@ -59,7 +60,7 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
   const [shown, setShown] = useState(() =>
     expenseId === undefined ? null : getExpense(db, expenseId),
   );
-  const [form, setForm] = useState(() => toForm(shown));
+  const [form, setForm] = useState(() => toForm(shown ?? route.params.draft ?? null));
   /** Today, for the Today and Yesterday choices. It moves on if the form is left open past midnight. */
   const [now, setNow] = useState(today);
   const [errors, setErrors] = useState<ExpenseErrors & { form?: string }>({});
@@ -151,6 +152,7 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
       return true;
     }
     if (state === 'deleted') {
+      removeRefusalsOf(db, expenseId);
       setDeleted(rejected.current ? notSynced(shown) : deletedElsewhere(shown));
       return false;
     }
@@ -169,7 +171,9 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
       return false;
     }
     // Already deleted on another phone counts as done (AC-EXP-12).
-    if (state === 'unchanged') {
+    if (state === 'deleted') {
+      removeRefusalsOf(db, id);
+    } else {
       deleteExpense(db, id);
     }
     return true;
@@ -177,6 +181,7 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
 
   /** The expense changed while the form was open, so start again from the server's copy. */
   function showTheirs(id: string, mine: ExpenseDetails) {
+    removeRefusalsOf(db, id);
     const theirs = getExpense(db, id);
     setShown(theirs);
     setForm(toForm(theirs));
