@@ -21,6 +21,7 @@ import {
   getExpense,
   updateExpense,
 } from '../../db/expenses';
+import { lastRefusalId, removeRefusalsOf } from '../../db/refusals';
 import { CATEGORIES } from '../../domain/categories';
 import { formatDate, previousDay, today } from '../../domain/dates';
 import {
@@ -52,14 +53,14 @@ const DAY_OPTIONS = [
 /** Adds an expense, or edits the one in the route. */
 export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'ExpenseForm'>) {
   // Kept from the first render: a quick second tap in the list changes the open form's params.
-  const [expenseId] = useState(route.params.expenseId);
+  const [{ expenseId, draft, refusalId }] = useState(route.params);
   const db = useAccountDatabase();
   const sync = useSync();
   /** The saved expense that the form was filled from. Null when adding. */
   const [shown, setShown] = useState(() =>
     expenseId === undefined ? null : getExpense(db, expenseId),
   );
-  const [form, setForm] = useState(() => toForm(shown));
+  const [form, setForm] = useState(() => toForm(shown ?? draft ?? null));
   /** Today, for the Today and Yesterday choices. It moves on if the form is left open past midnight. */
   const [now, setNow] = useState(today);
   const [errors, setErrors] = useState<ExpenseErrors & { form?: string }>({});
@@ -68,6 +69,8 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
   );
   // The screen stays up while it closes, so a second tap would add the expense twice.
   const done = useRef(false);
+  /** Refusals up to this one came before the form, so their notices stay. */
+  const [lastRefusal] = useState(() => lastRefusalId(db));
   /** The server rejected this phone's change since the form was filled, so a difference is not another phone's. */
   const rejected = useRef(false);
   const navigationBar = useNavigationBarSpace();
@@ -140,7 +143,7 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
       return false;
     }
     if (expenseId === undefined || !shown) {
-      createExpense(db, result.expense);
+      createExpense(db, result.expense, refusalId);
       return true;
     }
     const state = checkUnchanged(db, expenseId, shown);
@@ -151,6 +154,10 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
       return true;
     }
     if (state === 'deleted') {
+      if (!rejected.current) {
+        // A rejected new expense has its only copy in the refusal, so that one stays.
+        removeRefusalsOf(db, expenseId, lastRefusal);
+      }
       setDeleted(rejected.current ? notSynced(shown) : deletedElsewhere(shown));
       return false;
     }
@@ -169,7 +176,9 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
       return false;
     }
     // Already deleted on another phone counts as done (AC-EXP-12).
-    if (state === 'unchanged') {
+    if (state === 'deleted') {
+      removeRefusalsOf(db, id, lastRefusal);
+    } else {
       deleteExpense(db, id);
     }
     return true;
@@ -177,6 +186,7 @@ export function ExpenseFormScreen({ navigation, route }: RootStackScreenProps<'E
 
   /** The expense changed while the form was open, so start again from the server's copy. */
   function showTheirs(id: string, mine: ExpenseDetails) {
+    removeRefusalsOf(db, id, lastRefusal);
     const theirs = getExpense(db, id);
     setShown(theirs);
     setForm(toForm(theirs));

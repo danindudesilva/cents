@@ -2,6 +2,7 @@
 
 Status: Accepted · 2026-12-20 · Amended 2026-12-23 (push outcomes and repeats, #33) · Amended 2026-12-24 (pull pages, #34)
 · Amended 2026-12-25 (follow-ups, #39; open forms, #42) · Amended 2026-12-28 (applying answers, #44)
+· Amended 2027-01-01 (notices, #45)
 
 ## Context
 Expenses and budgets are created, edited and deleted offline, then synced (AC-EXP-06). Retries must never
@@ -62,6 +63,14 @@ push 100 queued changes in ≤ 15 s at 1 Mbps / 300 ms latency (§7), and no ack
 - **Refusals** (same amendment): a refused change that the user has to hear of is saved in a `refusal` table, in the
   transaction that removes it from the queue. Otherwise a kill before the notice would lose the change silently (§6).
   It stays there until the user has seen the notice (#45).
+- **Notices** (amendment, 2027-01-01, #45): the month view shows one refusal at a time, oldest first. It counts as
+  seen when the user closes it, taps Edit again or saves a new change to the expense, or when the expense's open form
+  has told them itself. Edit again opens the form with the server's copy, never the refused values, so nobody
+  overwrites a change they haven't seen. Only a rejected expense that the server doesn't have opens with the user's
+  values, to add again. The refusal is then the only copy, so it stays until that form is saved. A queued delete holds
+  no details, so its notice names the copy that came back. The notice also lists what differs now from the refused
+  change. It can't say what the other phone changed, because the queue doesn't keep the version both started from. An
+  edit that the server rejects without a copy is saved as a create, because it can only be added again.
 - **When to sync** (same amendment): one pass at a time, and a trigger during a pass leads to one more after it.
   Returning to the app counts as opening it, because Android often resumes an app instead of starting it. Internet
   access coming back on the same network counts as the connection returning. After a failure the phone retries after

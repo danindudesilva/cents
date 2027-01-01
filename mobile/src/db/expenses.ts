@@ -6,6 +6,7 @@ import type { CalendarDate } from '../domain/dates';
 import { type ExpenseDetails, sameExpense } from '../domain/expense';
 import { expenseAmount } from '../domain/money';
 import { enqueue, hasQueuedChange } from './changeQueue';
+import { removeRefusal, removeRefusalsOf } from './refusals';
 
 export type ExpenseRow = {
   category_code: CategoryCode;
@@ -66,8 +67,15 @@ export function checkUnchanged(
 
 // Each of these saves the row and its queue entry together, or neither (ADR-002).
 
-/** Returns the new expense's ID. */
-export function createExpense(db: SQLiteDatabase, expense: ExpenseDetails): string {
+/**
+ * Returns the new expense's ID. `refusalId` is the refusal of the rejected expense that this one
+ * replaces: it holds the only copy, so it goes in the same transaction.
+ */
+export function createExpense(
+  db: SQLiteDatabase,
+  expense: ExpenseDetails,
+  refusalId?: number,
+): string {
   const id = uuid.v4();
   db.withTransactionSync(() => {
     db.runSync(
@@ -87,6 +95,9 @@ export function createExpense(db: SQLiteDatabase, expense: ExpenseDetails): stri
       baseVersion: null,
       payload: toPayload(expense),
     });
+    if (refusalId !== undefined) {
+      removeRefusal(db, refusalId);
+    }
   });
   return id;
 }
@@ -112,6 +123,7 @@ export function updateExpense(db: SQLiteDatabase, id: string, expense: ExpenseDe
       baseVersion,
       payload: toPayload(expense),
     });
+    removeRefusalsOf(db, id);
   });
 }
 
@@ -120,6 +132,7 @@ export function deleteExpense(db: SQLiteDatabase, id: string): void {
     const baseVersion = versionOf(db, id);
     removeExpense(db, id);
     enqueue(db, { entityType: 'expense', op: 'delete', recordId: id, baseVersion, payload: null });
+    removeRefusalsOf(db, id);
   });
 }
 
@@ -174,4 +187,12 @@ function toPayload({ amount, category, date, note }: ExpenseDetails) {
     date,
     note,
   };
+}
+
+/** The expense in a queued create or update. */
+export function fromPayload(payload: Record<string, unknown>): ExpenseDetails {
+  const { amountMinor, currency, categoryCode, date, note } = payload as ReturnType<
+    typeof toPayload
+  >;
+  return { amount: expenseAmount(amountMinor, currency), category: categoryCode, date, note };
 }

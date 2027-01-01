@@ -56,6 +56,10 @@ export function applyOutcome(
   let change = sent;
   if (outcome === 'rejected') {
     rejectChange(db, sent.changeId);
+    if (sent.op === 'update' && !expense) {
+      // The server lost the expense, for example to a restored backup, so it can only be added again.
+      change = { ...sent, op: 'create', baseVersion: null };
+    }
   } else {
     change = dropChange(db, sent.changeId).at(-1)!;
   }
